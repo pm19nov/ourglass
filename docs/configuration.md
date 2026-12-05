@@ -170,6 +170,19 @@ Use either source, or both. Each photo is:
 Both sources are checked every 10 minutes. New photos are shown first, and photos removed from the album or folder
 disappear from the screen.
 
+## Lists (Todoist)
+
+Shared lists such as groceries and chores, on the Home screen beside the clock. Each list shows up to five items
+("+N more" past that) and how many are left; a finished list says "All done ✨", and the pane hides when every list
+is empty. It is read-only: tick items off in the Todoist app and they leave the screen within about three minutes.
+
+| Variable | Default | |
+|---|---|---|
+| `TODOIST_API_TOKEN` | *(none)* | Todoist on the web (not the phone app) → **Settings → Integrations → Developer → API token**. Works on the free Beginner plan. **A secret:** it can read and change everything in that Todoist account; Ourglass only ever reads. Not the calendar ("iCal") link on the same page: that one only has dated tasks. |
+| `TODOIST_LISTS` | *(every shared project)* | Which lists, in order: `Home` (each section of the project is a list) or `Home/Grocery` (one section), comma-separated. Emoji and case don't matter (`home` finds "Home 🏡"). A name that matches nothing is logged once and skipped. |
+
+Subtasks are left out, and so are checked items. Up to three lists fit side by side.
+
 ## Screens
 
 | Setting | Default | |

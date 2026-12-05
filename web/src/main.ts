@@ -19,7 +19,7 @@ import { OK_AGAIN_MS, setupKey } from '../../shared/remote.js';
 import { sampleEvents } from '../../shared/sample.js';
 import { dateKey, zonedParts, zonedToInstant } from '../../shared/time.js';
 import { setClockFormat } from '../../shared/format.js';
-import type { CalendarEvent, DisplayConfig, Photo, Sourced, SystemStats, Weather } from '../../shared/types.js';
+import type { CalendarEvent, DisplayConfig, Photo, Sourced, SystemStats, TodoList, Weather } from '../../shared/types.js';
 import { getJson } from './api.js';
 import { DEMO } from './demo.js';
 import { createDisplay } from './glass.js';
@@ -31,6 +31,8 @@ export interface Ctx {
   weather: Weather | null;
   events: CalendarEvent[];
   photos: Photo[];
+  /** Household lists (Todoist): groceries, chores. Empty when none are set up. */
+  lists: TodoList[];
   agenda: Agenda;
   phase: DayPhase;
   next: NextUp | null;
@@ -47,6 +49,7 @@ let config: DisplayConfig | null = null;
 let weather: Sourced<Weather> | null = null;
 let events: Sourced<CalendarEvent[]> | null = null;
 let photos: Sourced<Photo[]> | null = null;
+let lists: Sourced<TodoList[]> | null = null;
 const failing = new Set<string>();
 let offsetMs: number | null = null;
 
@@ -96,6 +99,7 @@ function draw(): void {
     weather: weather?.data ?? null,
     events: all,
     photos: photos?.data ?? [],
+    lists: lists?.data ?? [],
     agenda,
     phase,
     next: nextUp(agenda, t),
@@ -366,6 +370,8 @@ if (!DEMO) {
 
 poll<Sourced<Weather>>('weather', '/api/weather', 5 * MINUTE, (w) => (weather = w));
 poll<Sourced<CalendarEvent[]>>('events', '/api/events', 2 * MINUTE, (e) => (events = e));
+// The server refreshes Todoist every 2 minutes; asking each minute shows a change within about 3.
+poll<Sourced<TodoList[]>>('lists', '/api/lists', MINUTE, (l) => (lists = l));
 // The very first album sync downloads every photo, which can take a minute or two on the Pi.
 poll<Sourced<Photo[]>>('photos', '/api/photos', 5 * MINUTE, (p) => (photos = p), { timeoutMs: 3 * MINUTE });
 tickClock();

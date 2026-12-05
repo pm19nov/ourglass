@@ -123,6 +123,13 @@ const schema = z
     WEEK_START: choice<WeekStart>('WEEK_START', { sunday: 0, sun: 0, monday: 1, mon: 1 }, 0),
     SYSTEM_STATS: choice<SystemStatsMode>('SYSTEM_STATS', { on: 'on', alerts: 'alerts', off: 'off' }, 'on'),
     PHOTOS_FOLDER: optionalText,
+    TODOIST_API_TOKEN: optionalText.pipe(
+      z
+        .string()
+        .regex(/^[A-Za-z0-9_-]{20,100}$/, 'Must be the API token (not a link) from Todoist → Settings → Integrations → Developer')
+        .optional(),
+    ),
+    TODOIST_LISTS: list,
     TV_CONTROL: choice<'on' | 'off'>('TV_CONTROL', { on: 'on', off: 'off' }, 'on'),
     TV_ON_AT: z
       .string()
@@ -194,6 +201,13 @@ export interface Config {
     /** Show each event's notes (EVENT_NOTES). Off: notes never leave the server. */
     notes: boolean;
   };
+  /** Household lists from Todoist on the Home screen; null token = no lists. */
+  lists: {
+    /** Todoist API token (secret). Used only for reading. */
+    todoistToken: string | null;
+    /** TODOIST_LISTS: "Project" or "Project/Section" entries; empty = every shared project. */
+    todoist: string[];
+  };
   views: ViewSchedule;
   logLevel: string;
 }
@@ -236,6 +250,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       feeds: parseFeeds(env),
       notes: e.EVENT_NOTES === 'on',
     },
+    lists: { todoistToken: e.TODOIST_API_TOKEN ?? null, todoist: e.TODOIST_LISTS },
     views: {
       week: e.VIEW_WEEK_HOURS,
       rotation: e.VIEW_ROTATION,
