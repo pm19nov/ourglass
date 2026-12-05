@@ -926,6 +926,105 @@ body {
   }
 }
 
+/* ---------- Home: household lists (Todoist), top left under the stats pill ---------- */
+.g-lists {
+  left: var(--edge);
+  top: 140px;
+  padding: 24px 36px 22px;
+}
+/* With no stats pill above it, the pane moves up into the corner. */
+.view-today:not(:has(.g-sys:not(.hidden))) .g-lists {
+  top: 64px;
+}
+.g-scene.active .g-pane:nth-child(4) {
+  animation-delay: 0.36s;
+}
+.g-lists .g-content {
+  display: flex;
+  gap: 44px;
+}
+.g-list {
+  /* Each column as wide as its longest item, within limits: a short list gives its room to a long one. */
+  min-width: 240px;
+  max-width: 460px;
+}
+/* Three lists side by side: narrower columns, so the pane stays clear of the week strip at the top right. */
+.g-lists .g-content:has(.g-list:nth-child(3)) .g-list {
+  min-width: 200px;
+  max-width: 300px;
+}
+.g-list-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.g-list-emoji {
+  font-size: 30px;
+  line-height: 1;
+}
+.g-list-name {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.g-list-count {
+  font-size: 20px;
+  font-weight: 600;
+  min-width: 34px;
+  padding: 2px 10px;
+  border-radius: 99px;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.16);
+}
+.g-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 0;
+  font-size: 30px;
+  font-weight: 500;
+}
+.g-item + .g-item {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.g-item-emoji {
+  width: 38px;
+  flex-shrink: 0;
+  text-align: center;
+  font-size: 28px;
+}
+.g-item-dot {
+  width: 12px;
+  height: 12px;
+  margin: 0 13px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--family);
+  box-shadow: 0 0 10px var(--family);
+}
+/* One line each: the list stays short enough to clear the clock below it. */
+.g-item-title {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.g-item.more,
+.g-item.done {
+  font-size: 24px;
+  font-weight: 500;
+  opacity: 0.7;
+}
+.g-item.done {
+  opacity: 0.8;
+}
+
 /* ---------- Device stats: a small pill in whichever corner the scene leaves free ---------- */
 .g-sys {
   top: 64px;

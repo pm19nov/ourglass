@@ -10,7 +10,8 @@ Ourglass is a small Node server and a framework-free web page, both written in T
  calendar links ─┼─► CachedSource ─┐                         ┌─ Chromium kiosk (the display)
  Open-Meteo    ─┤   (memory+disk) ├─► Fastify  /api/*  ◄────┤   polls, renders each minute,
  iCloud album  ─┤                 │            /photos/*     │   heartbeat every 30 s
- photo folder  ─┘   photo sync ───┘                          │
+ photo folder  ─┤   photo sync ───┘                          │
+ Todoist       ─┘
                     SystemMonitor ──► /api/system            └─ watchdog (separate process)
                                                                  reads /api/health every 15 s
 ```
@@ -27,6 +28,7 @@ Ourglass is a small Node server and a framework-free web page, both written in T
 | `server/src/setup/` | Phone setup: the session with its one-time code and temporary network listener (`setup.ts`), the settings page (`page.ts`), safe `.env` editing (`envfile.ts`), routes and the first-run server (`routes.ts`). |
 | `scripts/install-pi.sh` | The one-line Raspberry Pi installer (also the updater). CI runs it on arm64 Linux. |
 | `scripts/deploy.sh`, `scripts/pack-release.mjs` | `npm run deploy`: build here, pack a release, switch the Pi to it over SSH. |
+| `server/src/todoist.ts` | The household lists from Todoist (GET only): projects, sections and open tasks, turned into lists. `shared/lists.ts` picks their emoji and what fits on screen. |
 | `server/src/system.ts` | CPU, memory, temperature and Pi power flags, read from `/proc` and `/sys`. |
 | `server/src/watchdog.ts` | The watchdog's decision logic (pure, tested). `cli/watchdog.ts` runs it. |
 | `web/src/main.ts` | Polling, the minute clock, heartbeat and self-healing on the page. |
@@ -53,6 +55,7 @@ Every source is a `CachedSource` with these behaviours:
 | Weather (Open-Meteo) | 15 min | Cache file per temperature unit. |
 | iCloud calendars | 5 min | All-or-nothing across accounts, so one failing account never silently drops a person's events. |
 | Each calendar link | 15 min | Independent: one bad link only marks the calendar stale. |
+| Todoist lists | 2 min | Optional (`TODOIST_API_TOKEN`). Three small GETs per refresh. |
 | Photos | 10 min | Downloads only new or changed photos. Removes deleted ones. Album and folder sync together, all or nothing. |
 
 The calendar window runs from yesterday to a week ahead, and also covers the whole month grid (for either week start).
@@ -67,6 +70,7 @@ All endpoints are `GET`, return JSON and send `Cache-Control: no-store`, except 
 | `/api/config` | Display settings: time zone, place name, people, formats, screen schedule, photo interval. `serverVersion` changes on each server start; the page reloads when it does. |
 | `/api/weather` | `Sourced<Weather>`: current conditions, 7 days and 12 hours, in `unit`. |
 | `/api/events` | `Sourced<CalendarEvent[]>`, merged from every calendar source. 503 only if none is available. |
+| `/api/lists` | `Sourced<TodoList[]>`: the household lists (groceries, chores), items in Todoist's order. Empty when Todoist isn't set up. |
 | `/api/photos` | `Sourced<Photo[]>`, each with `url` and `blurUrl` under `/photos/`. |
 | `/photos/<id>.jpg`, `/photos/<id>.blur.jpg` | The processed images (immutable, cached 7 days). Nothing else in the data folder is served. |
 | `/api/system` | `SystemStats`: CPU %, memory, SoC °C, Pi power flags, load, uptime. |

@@ -3,7 +3,7 @@ import path from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, LogController } from 'fastify';
 import { z } from 'zod';
-import type { CalendarEvent, DisplayConfig, Photo, Sourced, SystemStats, Weather } from '../../shared/types.js';
+import type { CalendarEvent, DisplayConfig, Photo, Sourced, SystemStats, TodoList, Weather } from '../../shared/types.js';
 import { type CachedSource, SourceUnavailableError } from './cache.js';
 import { mergeEvents, withoutNotesIf } from './calendar/household.js';
 import type { Config } from './config.js';
@@ -18,6 +18,8 @@ export interface Sources {
   /** iCloud (or sample data) plus one source per calendar link; each caches and fails independently. */
   events: CachedSource<CalendarEvent[]>[];
   photos: CachedSource<StoredPhoto[]>;
+  /** Household lists (Todoist); absent when no token is set. */
+  lists?: CachedSource<TodoList[]>;
 }
 
 export interface AppOptions {
@@ -108,6 +110,11 @@ export async function buildApp({ config, sources, system, setup, tv, logger = fa
     };
   });
 
+  // No lists configured is not an error: the display just shows no list pane.
+  app.get('/api/lists', async (): Promise<Sourced<TodoList[]>> =>
+    sources.lists ? sources.lists.get() : { data: [], fetchedAt: new Date(startedAt).toISOString(), stale: false, source: 'lists' },
+  );
+
   mkdirSync(config.photos.dir, { recursive: true });
   // Photo files are named by their iCloud id and never change, so browsers may cache them.
   // Only *.jpg directly in the folder is reachable; nothing else in the data directory is served.
@@ -132,7 +139,12 @@ export async function buildApp({ config, sources, system, setup, tv, logger = fa
   // `ok` is about data (false while offline with nothing cached); the watchdog only needs this to answer,
   // plus `display.lastSeenSecondsAgo` to know the screen is still drawing.
   app.get('/api/health', async () => {
-    const statuses = [sources.weather.status(), ...sources.events.map((s) => s.status()), sources.photos.status()];
+    const statuses = [
+      sources.weather.status(),
+      ...sources.events.map((s) => s.status()),
+      sources.photos.status(),
+      ...(sources.lists ? [sources.lists.status()] : []),
+    ];
     return {
       ok: statuses.every((s) => s.fetchedAt !== null),
       release,

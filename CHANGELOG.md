@@ -4,6 +4,12 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 
 ## [Unreleased]
 
+### Added
+- **Shared lists from Todoist on the Home screen:** groceries, chores or any shared project, side by side beside the
+  clock, with an emoji per item (🥛 Milk, 🧺 Laundry) and how many are left. Up to five items each, then "+N more";
+  "All done ✨" when a list is empty. Read-only: tick things off in the Todoist app. Set `TODOIST_API_TOKEN` (works on
+  the free plan) and optionally `TODOIST_LISTS`. Cached offline like every other source.
+
 ## [0.2.0] – 2026-11-30
 
 ### Added
