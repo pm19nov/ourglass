@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { CalendarEvent, Weather } from '../../shared/types.js';
+import type { CalendarEvent, TodoList, Weather } from '../../shared/types.js';
 import { buildApp, type Sources } from './app.js';
 import { CachedSource } from './cache.js';
 import { CalDavClient } from './calendar/caldav.js';
@@ -17,6 +17,7 @@ import { DEFAULT_SETUP_PORT, SetupManager } from './setup/setup.js';
 import { SystemMonitor } from './system.js';
 import { CecController } from './tv/cec.js';
 import { TvManager } from './tv/tv.js';
+import { fetchTodoLists, todoListsSchema } from './todoist.js';
 import { fetchWeather, weatherSchema } from './weather.js';
 
 loadEnv();
@@ -163,6 +164,28 @@ function photoSource(): CachedSource<StoredPhoto[]> {
   return source;
 }
 
+function listSource(): CachedSource<TodoList[]> | undefined {
+  const { todoistToken: token, todoist: lists } = config.lists;
+  if (!token) return undefined;
+  // A TODOIST_LISTS name that matches nothing is logged once, not on every refresh.
+  const warned = new Set<string>();
+  const warn = (msg: string) => {
+    if (warned.has(msg)) return;
+    warned.add(msg);
+    app.log.warn(msg);
+  };
+  return new CachedSource<TodoList[]>({
+    name: 'lists: Todoist',
+    file: path.join(config.dataDir, 'cache', 'todoist.json'),
+    // Something added at the shop shows up at home within a couple of minutes; 3 small GETs each time.
+    ttlMs: 2 * MINUTE,
+    retryAfterMs: 2 * MINUTE,
+    fetch: () => fetchTodoLists({ token, lists, warn }),
+    parse: (raw) => todoListsSchema.parse(raw),
+    onError: (msg, err) => app.log.warn({ err }, msg),
+  });
+}
+
 const sources: Sources = {
   weather: new CachedSource<Weather>({
     name: 'weather',
@@ -176,6 +199,7 @@ const sources: Sources = {
   }),
   events: calendarSources(),
   photos: photoSource(),
+  lists: listSource(),
 };
 
 const system = new SystemMonitor().start();
@@ -216,7 +240,9 @@ await app.listen({ port: config.port, host: config.host });
 // Keep caches warm so the display (and the health page) never wait on a cold fetch.
 // get() only refetches when data is past its TTL; failures are already logged and cached.
 const warm = () => {
-  for (const source of [sources.weather, ...sources.events, sources.photos]) source.get().catch(() => {});
+  for (const source of [sources.weather, ...sources.events, sources.photos, ...(sources.lists ? [sources.lists] : [])]) {
+    source.get().catch(() => {});
+  }
 };
 warm();
 setInterval(warm, MINUTE).unref();

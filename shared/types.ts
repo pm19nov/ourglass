@@ -86,6 +86,19 @@ export interface Photo {
   focusY: number;
 }
 
+/** One unchecked item on a household list (a Todoist task). Read-only: items are ticked off in the Todoist app. */
+export interface TodoItem {
+  id: string;
+  title: string;
+}
+
+/** A household list: a Todoist section ("Grocery") or a project without sections. Items in Todoist's order. */
+export interface TodoList {
+  id: string;
+  name: string;
+  items: TodoItem[];
+}
+
 export type ViewName = 'today' | 'week' | 'month' | 'ambient';
 
 /** When each view is shown. Times are minutes after midnight in the household zone. */

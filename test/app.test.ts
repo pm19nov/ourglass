@@ -280,3 +280,15 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ LATITUDE: '200', TIMEZONE: 'Mars/Olympus' })).toThrow(/LATITUDE[\s\S]*LONGITUDE[\s\S]*TIMEZONE/);
   });
 });
+
+describe('/api/lists', () => {
+  it('answers with no lists (not an error) when Todoist is not set up', async () => {
+    const app = await make(async () => weather);
+    const res = await app.inject({ url: '/api/lists' });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.json()).toMatchObject({ data: [], stale: false, source: 'lists' });
+    const health = (await app.inject({ url: '/api/health' })).json();
+    expect(health.sources.map((s: { name: string }) => s.name)).not.toContain('lists: Todoist');
+  });
+});

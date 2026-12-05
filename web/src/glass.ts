@@ -3,7 +3,7 @@
  *
  * Four scenes, rotating on the household's VIEW_ROTATION schedule (← → on the remote steps through them,
  * Esc returns to the schedule, ?view= pins one):
- *   today   — time + place, up next (or a countdown), the week as dots
+ *   today   — time + place, up next (or a countdown), the week as dots, the household lists (Todoist)
  *   week    — the next seven days on one large pane
  *   month   — the month grid on one large pane
  *   ambient — just the photo and a small clock
@@ -17,6 +17,7 @@ import { eventEmoji, isCelebration, shortTitle } from '../../shared/emoji.js';
 import { formatIn, isFestival, weekGlance } from '../../shared/brief.js';
 import { MONTHS_AHEAD, monthGrid, rollingDays, shiftMonth, weekdayOrder } from '../../shared/calendarGrid.js';
 import { formatClock, formatTemp } from '../../shared/format.js';
+import { shownLists } from '../../shared/lists.js';
 import { addDays } from '../../shared/time.js';
 import { formatDeviceTemp, type Level, systemLevels } from '../../shared/system.js';
 import type { Photo, SystemStats, SystemStatsMode, TemperatureUnit, ViewName } from '../../shared/types.js';
@@ -119,6 +120,7 @@ export function createDisplay(): Display {
   const clock = new Pane('g-clock');
   const next = new Pane('g-next');
   const dots = new Pane('g-week');
+  const lists = new Pane('g-lists');
   const weekMini = new Pane('g-mini g-mini-top');
   const week = new Pane('g-big g-weekview');
   const monthMini = new Pane('g-mini g-mini-top');
@@ -129,13 +131,16 @@ export function createDisplay(): Display {
   stats.show(false);
 
   const scenes: Record<ViewName, Scene> = {
-    today: scene([clock, next, dots], (ctx) => {
+    today: scene([clock, next, dots, lists], (ctx) => {
       clock.content.replaceChildren(...renderClock(ctx));
       const nextNodes = ctx.phase === 'night' ? [] : renderNext(ctx);
       next.content.replaceChildren(...nextNodes);
       next.show(nextNodes.length > 0);
       dots.content.replaceChildren(...renderDots(ctx));
       dots.show(ctx.phase !== 'night');
+      const listNodes = ctx.phase === 'night' ? [] : renderLists(ctx);
+      lists.content.replaceChildren(...listNodes);
+      lists.show(listNodes.length > 0);
     }),
     week: scene([weekMini, week], (ctx) => {
       weekMini.content.replaceChildren(...renderMini(ctx));
@@ -408,6 +413,44 @@ function renderDots(ctx: Ctx): Node[] {
       ),
     ),
   );
+}
+
+// ---------- today: the household lists ----------
+
+/** Items per list before "+N more": five short lines keep the pane clear of the clock below it. */
+const LIST_ROWS = 5;
+
+/**
+ * Groceries and chores from Todoist, side by side: an emoji, the name and how many are left, then the items.
+ * Read-only (ticked off on a phone). An empty list says so; with every list empty the pane hides.
+ */
+function renderLists(ctx: Ctx): Node[] {
+  return shownLists(ctx.lists, LIST_ROWS)
+    .slice(0, 3)
+    .map((l) =>
+      h(
+        'div',
+        { class: 'g-list' },
+        h(
+          'div',
+          { class: 'g-list-head' },
+          h('span', { class: 'g-list-emoji' }, l.emoji),
+          h('span', { class: 'g-list-name' }, l.name),
+          l.total ? h('span', { class: 'g-list-count' }, String(l.total)) : null,
+        ),
+        ...(l.total === 0
+          ? [h('div', { class: 'g-item done' }, 'All done ✨')]
+          : l.items.map((i) =>
+              h(
+                'div',
+                { class: 'g-item' },
+                i.emoji ? h('span', { class: 'g-item-emoji' }, i.emoji) : h('span', { class: 'g-item-dot' }),
+                h('span', { class: 'g-item-title' }, i.title),
+              ),
+            )),
+        l.more ? h('div', { class: 'g-item more' }, `+${l.more} more`) : null,
+      ),
+    );
 }
 
 // ---------- the small clock on the other scenes ----------
