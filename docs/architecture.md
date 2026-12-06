@@ -32,7 +32,9 @@ Ourglass is a small Node server and a framework-free web page, both written in T
 | `server/src/system.ts` | CPU, memory, temperature and Pi power flags, read from `/proc` and `/sys`. |
 | `server/src/watchdog.ts` | The watchdog's decision logic (pure, tested). `cli/watchdog.ts` runs it. |
 | `web/src/main.ts` | Polling, the minute clock, heartbeat and self-healing on the page. |
-| `web/src/glass.ts` | The four screens, the glass panes, keyboard navigation and the stats pill. |
+| `web/src/glass.ts` | The four screens, the glass panes, the stats pill and the TV remote (select, open, the screen carousel). |
+| `web/src/detail.ts` | The full-screen cards the remote opens: weather, an event, a day, a list, the device. |
+| `shared/select.ts` | The remote's pure logic: key map, focus keys and the spatial move to the nearest item. |
 | `web/src/demo.ts` | The live demo's built-in data (`npm run build:demo`, published to GitHub Pages by `.github/workflows/pages.yml`). |
 | `web/src/fader.ts` | The photo crossfade, and whether a photo fills the screen or is shown whole. |
 | `deploy/` | systemd user units (templates), the kiosk launcher (`kiosk.sh`, Chromium's flags), `lean-session.sh` (which desktop programs run around the kiosk), `install.sh`, `uninstall.sh`, and `activate.sh` (switch to a release with a health check and automatic rollback; the decision logic is `server/src/release.ts`). |
@@ -74,7 +76,7 @@ All endpoints are `GET`, return JSON and send `Cache-Control: no-store`, except 
 | `/api/photos` | `Sourced<Photo[]>`, each with `url` and `blurUrl` under `/photos/`. |
 | `/photos/<id>.jpg`, `/photos/<id>.blur.jpg` | The processed images (immutable, cached 7 days). Nothing else in the data folder is served. |
 | `/api/system` | `SystemStats`: CPU %, memory, SoC °C, Pi power flags, load, uptime. |
-| `/api/setup`, `/api/setup/qr.svg` | Whether phone setup is active, and its QR code (the display shows it). `POST /api/setup/start` opens it again (OK twice on the remote, or `npm run setup`) and `POST /api/setup/stop` closes a session opened that way (Back); both only from this device. |
+| `/api/setup`, `/api/setup/qr.svg` | Whether phone setup is active, and its QR code (the display shows it). `POST /api/setup/start` opens it again (⚙ on the device card, or `npm run setup`) and `POST /api/setup/stop` closes a session opened that way (Back); both only from this device. |
 | `/api/health` | Every source's `fetchedAt`, `stale` and `lastError`; the display's last heartbeat; the device stats; server memory and uptime. |
 | `POST /api/heartbeat` | Sent by the display every 30 s, but only while renders are succeeding. Body: `{view, heapMb, uptimeSeconds}`, at most 1 KB. |
 

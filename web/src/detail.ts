@@ -1,0 +1,322 @@
+/**
+ * The full-screen cards that open from a selected pane (OK on the TV remote): weather, an event, a day, a list,
+ * the device. Each fills one large glass pane; ◀ ▶ step to the neighbouring item and ▲ ▼ scroll (glass.ts).
+ * Read-only: nothing here changes a calendar or a list.
+ */
+import { type AgendaItem, daysWithEvents, mealsOn, rangeLabel } from '../../shared/agenda.js';
+import { daysBetween, formatIn } from '../../shared/brief.js';
+import { eventEmoji } from '../../shared/emoji.js';
+import { formatClock, formatTemp } from '../../shared/format.js';
+import { itemEmoji, listEmoji } from '../../shared/lists.js';
+import { type FocusKey } from '../../shared/select.js';
+import { formatDeviceTemp, systemLevels } from '../../shared/system.js';
+import { zonedToInstant } from '../../shared/time.js';
+import type { SystemStats, TemperatureUnit } from '../../shared/types.js';
+import { h } from './dom.js';
+import { describeWeather, locationArrow, weatherIcon } from './icons.js';
+import { shortTime, toneClass } from './fader.js';
+import type { Ctx } from './main.js';
+
+export interface DetailExtras {
+  stats: SystemStats | null;
+  unit: TemperatureUnit;
+  /** Whether OK on the device card opens settings (not in the live demo). */
+  settings: boolean;
+}
+
+/** The card for a selected thing, or null when it's gone (an event that was removed): the card then closes. */
+export function renderDetail(ctx: Ctx, key: FocusKey, extras: DetailExtras): Node[] | null {
+  switch (key.kind) {
+    case 'weather':
+      return weatherCard(ctx);
+    case 'event':
+      return eventCard(ctx, key.id, key.day);
+    case 'day':
+      return dayCard(ctx, key.day);
+    case 'list':
+      return listCard(ctx, key.id);
+    case 'system':
+      return systemCard(extras);
+    case 'pages':
+    case 'month':
+      return null; // controls, never opened
+  }
+}
+
+/** A day's calendar events, meal-plan entries left out (they show as Dinner etc. instead). */
+const eventsOf = (ctx: Ctx, day: string): AgendaItem[] => daysWithEvents(ctx.events, [day], ctx.tz, ctx.now)[0]?.items ?? [];
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** "Today", "Tomorrow", or "Saturday, December 12". */
+function dayName(key: string, todayKey: string, style: 'long' | 'short' = 'long'): string {
+  const diff = daysBetween(todayKey, key);
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Tomorrow';
+  if (diff === -1) return 'Yesterday';
+  const date = new Date(`${key}T12:00:00Z`);
+  if (style === 'short') return WEEKDAYS[date.getUTCDay()]!;
+  return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' }).format(date);
+}
+
+/** A local wall time from Open-Meteo ("2026-12-05T16:51") in the household's clock format. */
+function wallTime(ctx: Ctx, wall: string, withMinutes = true): string {
+  const [date, hm] = wall.split('T') as [string, string];
+  const [hour, minute] = hm.split(':').map(Number) as [number, number];
+  const { time, period } = formatClock(zonedToInstant(date, hour, minute, ctx.tz), ctx.tz);
+  // "9 PM" reads well on a 12-hour clock; a 24-hour one keeps "21:00".
+  const t = withMinutes || !period ? time : time.replace(/:00$/, '');
+  return period ? `${t} ${period}` : t;
+}
+
+const rain = (chance: number | null) => (chance !== null && chance >= 20 ? h('span', { class: 'd-rain' }, `💧${chance}%`) : null);
+
+function weatherCard(ctx: Ctx): Node[] {
+  return weatherNodes(ctx).filter((n): n is Node => n !== null);
+}
+
+function weatherNodes(ctx: Ctx): (Node | null)[] {
+  const w = ctx.weather;
+  if (!w)
+    return [
+      h('div', { class: 'd-title' }, 'Weather'),
+      h('div', { class: 'd-empty' }, 'No forecast yet. It will appear once the display is online.'),
+    ];
+  const today = w.daily[0];
+  const look = describeWeather(w.current.code, w.current.isDay);
+  return [
+    h(
+      'div',
+      { class: 'd-wx-now' },
+      weatherIcon(w.current.code, w.current.isDay, 132),
+      h('div', { class: 'd-wx-temp' }, formatTemp(w.current.temp), h('span', { class: 'd-wx-unit' }, w.unit)),
+      h(
+        'div',
+        { class: 'd-wx-text' },
+        h('div', { class: 'd-wx-label' }, look.label),
+        ctx.config.locationName ? h('div', { class: 'd-wx-place' }, locationArrow(), ctx.config.locationName) : null,
+        today ? h('div', { class: 'd-wx-range' }, `High ${formatTemp(today.high)}  ·  Low ${formatTemp(today.low)}`) : null,
+      ),
+      today
+        ? h(
+            'div',
+            { class: 'd-wx-sun' },
+            h('div', null, h('span', { class: 'd-k' }, 'Sunrise'), wallTime(ctx, today.sunrise)),
+            h('div', null, h('span', { class: 'd-k' }, 'Sunset'), wallTime(ctx, today.sunset)),
+          )
+        : null,
+    ),
+    w.hourly.length
+      ? h(
+          'div',
+          { class: 'd-strip d-hours' },
+          ...w.hourly.map((hr, i) =>
+            h(
+              'div',
+              { class: 'd-cell' },
+              h('span', { class: 'd-cell-k' }, i === 0 ? 'Now' : wallTime(ctx, hr.time, false)),
+              weatherIcon(hr.code, isDaytime(hr.time, w.daily), 44),
+              h('span', { class: 'd-cell-v' }, `${formatTemp(hr.temp)}`),
+              rain(hr.precipChance),
+            ),
+          ),
+        )
+      : null,
+    h(
+      'div',
+      { class: 'd-strip d-days' },
+      ...w.daily.map((d) =>
+        h(
+          'div',
+          { class: 'd-cell' },
+          h('span', { class: 'd-cell-k' }, dayName(d.date, ctx.agenda.todayKey, 'short')),
+          weatherIcon(d.code, true, 44),
+          h('span', { class: 'd-cell-v' }, `${formatTemp(d.high)}`, h('span', { class: 'd-lo' }, `${formatTemp(d.low)}`)),
+          rain(d.precipChance),
+        ),
+      ),
+    ),
+  ];
+}
+
+/** Between that day's sunrise and sunset (wall times compare as strings). */
+function isDaytime(time: string, days: { date: string; sunrise: string; sunset: string }[]): boolean {
+  const d = days.find((x) => x.date === time.slice(0, 10));
+  return d ? time >= d.sunrise && time < d.sunset : true;
+}
+
+function bigBadge(item: AgendaItem): HTMLElement {
+  const e = eventEmoji(item.event.title);
+  return h('span', { class: `d-badge ${toneClass(item)}` }, e ?? h('span', { class: 'g-dot' }));
+}
+
+/** "in 49 min", "in 3 days", "Finished": how far away it is. Null for an all-day event today. */
+function relative(ctx: Ctx, item: AgendaItem, day: string): string | null {
+  if (item.ended) return 'Finished';
+  const diff = daysBetween(ctx.agenda.todayKey, day);
+  if (diff > 1) return `in ${diff} days`;
+  if (item.event.allDay) return null;
+  const minutes = Math.round((new Date(item.event.start).getTime() - ctx.now.getTime()) / 60_000);
+  if (minutes < 0) return 'Now';
+  return minutes < 24 * 60 ? formatIn(minutes) : null;
+}
+
+function eventCard(ctx: Ctx, id: string, day: string): Node[] | null {
+  const item = eventsOf(ctx, day).find((i) => i.event.id === id);
+  if (!item) return null;
+  const rel = relative(ctx, item, day);
+  const who = ctx.config.people[item.event.person]?.name;
+  return [
+    h(
+      'div',
+      { class: 'd-event-head' },
+      bigBadge(item),
+      h(
+        'div',
+        { class: 'd-event-text' },
+        h('div', { class: 'd-title' }, item.event.title),
+        h(
+          'div',
+          { class: 'd-when' },
+          `${dayName(day, ctx.agenda.todayKey)}  ·  ${shortTime(rangeLabel(item, day, ctx.tz))}`,
+          rel ? h('span', { class: `d-pill${rel.startsWith('in ') && !rel.includes('day') ? ' soon' : ''}` }, rel) : null,
+        ),
+      ),
+    ),
+    item.event.location ? h('div', { class: 'd-line' }, `📍 ${item.event.location}`) : null,
+    item.event.notes ? h('div', { class: 'd-notes' }, item.event.notes) : null,
+    who ? h('div', { class: `d-who ${toneClass(item)}` }, h('span', { class: 'g-dot' }), who) : null,
+  ].filter((n) => n !== null) as Node[];
+}
+
+function dayCard(ctx: Ctx, day: string): Node[] {
+  const items = eventsOf(ctx, day);
+  const meals = mealsOn(ctx.events, day, ctx.tz, ctx.now);
+  const wx = ctx.weather?.daily.find((d) => d.date === day);
+  const longDate = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' }).format(
+    new Date(`${day}T12:00:00Z`),
+  );
+  const near = Math.abs(daysBetween(ctx.agenda.todayKey, day)) <= 1;
+  return [
+    h(
+      'div',
+      { class: 'd-day-head' },
+      h(
+        'div',
+        null,
+        h('div', { class: 'd-title' }, near ? dayName(day, ctx.agenda.todayKey) : longDate),
+        near ? h('div', { class: 'd-sub' }, longDate) : null,
+      ),
+      wx
+        ? h(
+            'div',
+            { class: 'd-day-wx' },
+            weatherIcon(wx.code, true, 56),
+            `${formatTemp(wx.high)}`,
+            h('span', { class: 'd-lo' }, `${formatTemp(wx.low)}`),
+            rain(wx.precipChance),
+          )
+        : null,
+    ),
+    ...(items.length || meals.length
+      ? [
+          ...items.map((i) =>
+            h(
+              'div',
+              { class: `d-row ${toneClass(i)}${i.ended ? ' ended' : ''}` },
+              bigBadge(i),
+              h(
+                'div',
+                { class: 'd-row-main' },
+                h('div', { class: 'd-row-title' }, i.event.title),
+                i.event.location ? h('div', { class: 'd-row-sub' }, `📍 ${i.event.location}`) : null,
+              ),
+              h('span', { class: 'd-row-when' }, shortTime(rangeLabel(i, day, ctx.tz))),
+            ),
+          ),
+          ...meals.map((m) =>
+            h(
+              'div',
+              { class: 'd-row tone-family' },
+              h('span', { class: 'd-badge tone-family' }, '🍽️'),
+              h('div', { class: 'd-row-main' }, h('div', { class: 'd-row-title' }, m.title)),
+              h('span', { class: 'd-row-when' }, m.label),
+            ),
+          ),
+        ]
+      : [h('div', { class: 'd-empty' }, 'Nothing planned ✨')]),
+  ];
+}
+
+function listCard(ctx: Ctx, id: string): Node[] | null {
+  const list = ctx.lists.find((l) => l.id === id);
+  if (!list) return null;
+  return [
+    h(
+      'div',
+      { class: 'd-list-head' },
+      h('span', { class: 'd-list-emoji' }, listEmoji(list.name)),
+      h('span', { class: 'd-title' }, list.name),
+      list.items.length ? h('span', { class: 'd-count' }, String(list.items.length)) : null,
+    ),
+    list.items.length
+      ? h(
+          'div',
+          { class: 'd-items' },
+          ...list.items.map((i) => {
+            const e = itemEmoji(i.title);
+            return h(
+              'div',
+              { class: 'd-item' },
+              e ? h('span', { class: 'd-item-emoji' }, e) : h('span', { class: 'g-item-dot' }),
+              h('span', null, i.title),
+            );
+          }),
+        )
+      : h('div', { class: 'd-empty' }, 'All done ✨'),
+    h('div', { class: 'd-foot' }, 'Tick things off in Todoist on your phone.'),
+  ];
+}
+
+function duration(seconds: number): string {
+  const d = Math.floor(seconds / 86_400);
+  const hr = Math.floor((seconds % 86_400) / 3_600);
+  const m = Math.floor((seconds % 3_600) / 60);
+  return d ? `${d} d ${hr} h` : hr ? `${hr} h ${m} min` : `${m} min`;
+}
+
+function systemCard({ stats: st, settings }: DetailExtras): Node[] {
+  const levels = st ? systemLevels(st) : null;
+  const stat = (k: string, v: string, level = 'ok') =>
+    h('div', { class: `d-stat lvl-${level}` }, h('span', { class: 'd-k' }, k), h('span', { class: 'd-stat-v' }, v));
+  return [
+    h('div', { class: 'd-title' }, 'This display'),
+    st && levels
+      ? h(
+          'div',
+          { class: 'd-stats' },
+          st.cpuPercent !== null ? stat('Processor', `${st.cpuPercent}%`, levels.cpu) : null,
+          st.memoryPercent !== null
+            ? stat(
+                'Memory',
+                st.memoryUsedMb !== null && st.memoryTotalMb !== null
+                  ? `${(st.memoryUsedMb / 1024).toFixed(1)} of ${(st.memoryTotalMb / 1024).toFixed(1)} GB`
+                  : `${st.memoryPercent}%`,
+                levels.memory,
+              )
+            : null,
+          st.temperatureC !== null ? stat('Chip', formatDeviceTemp(st.temperatureC), levels.temperature) : null,
+          st.power ? stat('Power', st.power.underVoltage ? 'Low' : st.power.throttled ? 'Throttled' : 'Good', levels.power) : null,
+          stat('Running for', duration(st.uptimeSeconds)),
+        )
+      : null,
+    settings
+      ? h(
+          'div',
+          { class: 'd-action' },
+          h('span', { class: 'd-action-btn' }, '⚙  Change settings'),
+          h('span', { class: 'd-action-hint' }, 'Press OK'),
+        )
+      : null,
+  ].filter((n) => n !== null) as Node[];
+}

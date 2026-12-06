@@ -15,7 +15,7 @@ import './styles.css';
 
 import { type Agenda, buildAgenda } from '../../shared/agenda.js';
 import { type Countdown, countdowns, type DayPhase, dayPhase, nextUp, type NextUp } from '../../shared/brief.js';
-import { OK_AGAIN_MS, setupKey } from '../../shared/remote.js';
+import { setupKey } from '../../shared/remote.js';
 import { sampleEvents } from '../../shared/sample.js';
 import { dateKey, zonedParts, zonedToInstant } from '../../shared/time.js';
 import { setClockFormat } from '../../shared/format.js';
@@ -67,7 +67,8 @@ function now(tz: string): Date {
 }
 
 const stage = document.getElementById('stage')!;
-const display = createDisplay();
+// The ⚙ on the device card opens the phone-setup QR code (no server in the live demo).
+const display = createDisplay({ onSettings: DEMO ? null : () => void setupRequest('start') });
 stage.replaceChildren(display.element);
 
 /**
@@ -225,13 +226,12 @@ function setUpDemo(): void {
   document.body.classList.add('demo');
   if (params.get('clean') === '1') return; // for recordings: no badge
   stage.addEventListener('click', (e) => {
-    const key = e.clientX < window.innerWidth / 2 ? 'ArrowLeft' : 'ArrowRight';
-    window.dispatchEvent(new KeyboardEvent('keydown', { key }));
+    display.flick(e.clientX < window.innerWidth / 2 ? -1 : 1);
   });
   const badge = document.createElement('a');
   badge.className = 'demo-badge';
   badge.href = 'https://github.com/pm19nov/ourglass';
-  badge.textContent = 'Ourglass live demo · ← → or tap to switch screens · GitHub ↗';
+  badge.textContent = 'Ourglass live demo · tap to switch screens · arrows and Enter to explore · GitHub ↗';
   document.body.append(badge);
 }
 
@@ -312,9 +312,8 @@ function showSetup(status: SetupStatus): void {
 }
 if (!DEMO) poll<SetupStatus>('setup', '/api/setup', 10_000, showSetup, { timeoutMs: 5_000, redraw: false });
 
-// ---------- Change settings from the TV remote: OK, then OK again; Back closes ----------
+// ---------- Settings from the TV remote: ⚙ on the device card opens them (glass.ts); Back closes ----------
 
-let okArmedUntil = 0;
 let remoteHint: HTMLElement | null = null;
 let remoteHintTimer: number | undefined;
 
@@ -333,11 +332,6 @@ function showRemoteHint(text: string, ms: number): void {
   remoteHintTimer = window.setTimeout(() => hint.classList.remove('shown'), ms);
 }
 
-function hideRemoteHint(): void {
-  clearTimeout(remoteHintTimer);
-  remoteHint?.classList.remove('shown');
-}
-
 async function setupRequest(action: 'start' | 'stop'): Promise<void> {
   try {
     const res = await fetch(`/api/setup/${action}`, { method: 'POST', signal: AbortSignal.timeout(8_000), cache: 'no-store' });
@@ -350,22 +344,19 @@ async function setupRequest(action: 'start' | 'stop'): Promise<void> {
 }
 
 if (!DEMO) {
-  window.addEventListener('keydown', (e) => {
-    const action = setupKey(e.key, setupStatus, okArmedUntil, Date.now());
-    if (!action) return;
-    // The remote's Back is the browser's Back key: there's no page to go back to.
-    e.preventDefault();
-    if (action === 'arm') {
-      okArmedUntil = Date.now() + OK_AGAIN_MS;
-      showRemoteHint('Press OK again to change settings', OK_AGAIN_MS);
-    } else if (action === 'open') {
-      okArmedUntil = 0;
-      hideRemoteHint();
-      void setupRequest('start');
-    } else {
-      void setupRequest('stop');
-    }
-  });
+  // Capture phase: while the QR code shows, it gets the keys before the display does (glass.ts listens later).
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      const action = setupKey(e.key, setupStatus);
+      if (!action) return;
+      // The remote's Back is the browser's Back key: there's no page to go back to.
+      e.preventDefault();
+      e.stopPropagation();
+      if (action === 'close') void setupRequest('stop');
+    },
+    true,
+  );
 }
 
 poll<Sourced<Weather>>('weather', '/api/weather', 5 * MINUTE, (w) => (weather = w));

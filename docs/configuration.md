@@ -17,8 +17,9 @@ After changing `.env`, restart the server: `systemctl --user restart ourglass` o
 ## The easy way: your phone
 
 While `LATITUDE`/`LONGITUDE` are empty (a fresh install), the screen shows a **QR code**. Scan it with a phone on the same
-Wi-Fi, fill in the page (city search, formats, people, calendars, photos) and save. Pressing OK twice on the TV remote
-(Enter twice on a keyboard), or `npm run setup`, shows the QR code again later, for 30 minutes; Back closes it. The page only ever writes the settings below, checks them exactly as startup does, and never shows
+Wi-Fi, fill in the page (city search, formats, people, calendars, photos) and save. Opening the device card with the TV remote
+(select the stats pill, OK, then OK on ⚙ Change settings; Enter on a keyboard), or `npm run setup`, shows the QR code
+again later, for 30 minutes; Back closes it. The page only ever writes the settings below, checks them exactly as startup does, and never shows
 saved passwords or links back.
 
 ## Required

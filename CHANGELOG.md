@@ -9,6 +9,15 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
   clock, with an emoji per item (🥛 Milk, 🧺 Laundry) and how many are left. Up to five items each, then "+N more";
   "All done ✨" when a list is empty. Read-only: tick things off in the Todoist app. Set `TODOIST_API_TOKEN` (works on
   the free plan) and optionally `TODOIST_LISTS`. Cached offline like every other source.
+- **Everything opens from the TV remote:** any arrow highlights what is on screen and moves between things; OK opens
+  it full screen with more detail (the 12-hour and 7-day forecast with sunrise and sunset, an event with its notes and
+  place, a whole day, a whole list, the device's health); ◀ ▶ step to the next one and ▲ ▼ scroll; Back closes.
+  Works on a laptop with Enter and Esc. Read-only: lists are still ticked off in Todoist.
+- **A screen carousel:** screens slide in from the side. Push past the edge of a screen, or go ▼ to the page dots and
+  flick ◀ ▶, to move between Home, Week and Month; ◀ ▶ on the month title change month.
+
+### Changed
+- **Settings open from ⚙ on the device card** (select the stats pill, OK, then OK) instead of pressing OK twice.
 
 ## [0.2.0] – 2026-11-30
 

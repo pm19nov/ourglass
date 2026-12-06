@@ -1,8 +1,9 @@
 /**
  * The display ("Glass"): the photo fills the screen and panes of dark glass float on it. No sentences, no captions.
  *
- * Four scenes, rotating on the household's VIEW_ROTATION schedule (← → on the remote steps through them,
- * Esc returns to the schedule, ?view= pins one):
+ * Four scenes, rotating on the household's VIEW_ROTATION schedule (?view= pins one). The TV remote selects and
+ * opens what is on screen and slides between scenes (see the key handler below and shared/select.ts); Back while
+ * browsing returns to the schedule.
  *   today   — time + place, up next (or a countdown), the week as dots, the household lists (Todoist)
  *   week    — the next seven days on one large pane
  *   month   — the month grid on one large pane
@@ -18,10 +19,24 @@ import { formatIn, isFestival, weekGlance } from '../../shared/brief.js';
 import { MONTHS_AHEAD, monthGrid, rollingDays, shiftMonth, weekdayOrder } from '../../shared/calendarGrid.js';
 import { formatClock, formatTemp } from '../../shared/format.js';
 import { shownLists } from '../../shared/lists.js';
+import {
+  type Box,
+  focusKey,
+  initialFocus,
+  isControl,
+  type Mode,
+  nearest,
+  OPEN_IDLE_MS,
+  parseFocusKey,
+  remoteKey,
+  SELECT_IDLE_MS,
+  sibling,
+} from '../../shared/select.js';
 import { addDays } from '../../shared/time.js';
 import { formatDeviceTemp, type Level, systemLevels } from '../../shared/system.js';
 import type { Photo, SystemStats, SystemStatsMode, TemperatureUnit, ViewName } from '../../shared/types.js';
 import { currentView, MANUAL_HOLD_MS, type ManualChoice, monthOffsetOf, stepMonth, stepView, VIEW_ORDER } from '../../shared/views.js';
+import { renderDetail } from './detail.js';
 import { h } from './dom.js';
 import { describeWeather, locationArrow, weatherIcon } from './icons.js';
 import { type Backdrop, backdropFor, Fader, shortTime, toneClass } from './fader.js';
@@ -30,11 +45,19 @@ import type { Ctx } from './main.js';
 const LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const SCENE_FADE_MS = 700;
+/** How long a screen takes to slide away; then it is emptied (less for the Pi to keep laid out). */
+const SCENE_FADE_MS = 850;
+/** The page dots stay this long after a switch (and all the while the remote is selecting). */
+const PAGES_SHOWN_MS = 3_000;
 
 /** The photo currently behind the glass, so panes created later can pick it up. */
 let backdrop: Backdrop | null = null;
 const allPanes = new Set<Pane>();
+
+/** Marks an element as selectable with the remote (shared/select.ts); `preferred` is where OK first lands. */
+function fk(key: string, preferred = false): Record<string, string> {
+  return preferred ? { 'data-fk': key, 'data-fk-pref': '' } : { 'data-fk': key };
+}
 
 /** A pane of glass: rim, tint, and two crossfading sheets of the blurred photo aligned with the screen. */
 class Pane {
@@ -112,9 +135,16 @@ export interface Display {
   current(): ViewName | null;
   /** New device stats for the stats pill (updated in place; no re-render). */
   system(stats: SystemStats, mode: SystemStatsMode, unit: TemperatureUnit): void;
+  /** Slide to the next (1) or previous (-1) screen, with nothing selected. */
+  flick(step: 1 | -1): void;
 }
 
-export function createDisplay(): Display {
+export interface DisplayOptions {
+  /** OK on the device card's ⚙: open the phone-setup QR code. Null hides the ⚙ (live demo). */
+  onSettings: (() => void) | null;
+}
+
+export function createDisplay(opts: DisplayOptions = { onSettings: null }): Display {
   const fader = new Fader();
 
   const clock = new Pane('g-clock');
@@ -129,6 +159,18 @@ export function createDisplay(): Display {
   // Device stats: outside the scenes, so it stays put through scene changes; CSS moves it to a free corner.
   const stats = new Pane('g-sys');
   stats.show(false);
+  // The full-screen card for whatever was opened with OK; empty and invisible until then.
+  const detail = new Pane('g-card');
+  const detailBody = h('div', { class: 'd-body' });
+  const detailViewport = h('div', { class: 'd-viewport' }, detailBody);
+  const detailKeys = h('div', { class: 'd-keys' });
+  detail.content.append(detailViewport, detailKeys);
+  for (const p of [clock, weekMini, monthMini, ambientMini]) p.element.dataset.fk = focusKey('weather');
+  stats.element.dataset.fk = focusKey('system');
+  /** Browsing, selecting (a highlight moves with the arrows) or a card open full screen. */
+  let mode: Mode = { kind: 'browse' };
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  let scroll = 0;
 
   const scenes: Record<ViewName, Scene> = {
     today: scene([clock, next, dots, lists], (ctx) => {
@@ -161,6 +203,12 @@ export function createDisplay(): Display {
       h('span', { style: `--x:${(i * 53) % 100}%; --d:${(i * 5) % 16}s; --t:${14 + (i % 5) * 3}s; --s:${0.6 + (i % 4) * 0.25}` }),
     ),
   );
+  // Page dots: which of the four screens this is, carousel style.
+  const pageDots = VIEW_ORDER.map(() => h('span', { class: 'g-page' }));
+  const pages = h('div', { class: 'g-pages', 'data-fk': focusKey('pages') }, ...pageDots);
+  /** Where ▲ from the page dots returns to: the item selected before ▼ reached them. */
+  let beforePages: string | null = null;
+  let pagesTimer: ReturnType<typeof setTimeout> | undefined;
   const element = h(
     'div',
     { class: 'd-root' },
@@ -169,7 +217,9 @@ export function createDisplay(): Display {
     h('div', { class: 'd-dim' }),
     sparkles,
     ...VIEW_ORDER.map((v) => scenes[v].element),
+    pages,
     stats.element,
+    detail.element,
   );
 
   fader.onChange = (photo: Photo) => {
@@ -201,34 +251,61 @@ export function createDisplay(): Display {
       const old = shown;
       shown = view;
       for (const v of VIEW_ORDER) element.classList.toggle(`view-${v}`, v === view);
+      VIEW_ORDER.forEach((v, i) => pageDots[i]!.classList.toggle('on', v === view));
       clearTimeout(clearTimers.get(view));
-      scenes[view].element.classList.add('active');
+      const incoming = scenes[view].element;
+      incoming.classList.remove('to-left', 'to-right');
       if (old) {
-        scenes[old].element.classList.remove('active');
-        // Empty the scene once it has faded out: less for the Pi to keep laid out.
+        // Carousel: ◀ slides the previous screen in from the left; ▶ and the schedule slide the next in from the right.
+        const back = stepView(old, -1) === view && stepView(old, 1) !== view;
+        incoming.classList.add('slide', back ? 'from-left' : 'from-right');
+        void incoming.offsetWidth; // start from the side, then glide in
+        incoming.classList.remove('from-left', 'from-right');
+        const outgoing = scenes[old].element;
+        outgoing.classList.remove('active');
+        outgoing.classList.add(back ? 'to-right' : 'to-left');
+        // Empty the scene once it has slid away: less for the Pi to keep laid out.
         clearTimers.set(
           old,
-          setTimeout(() => scenes[old].clear(), SCENE_FADE_MS),
+          setTimeout(() => {
+            scenes[old].clear();
+            outgoing.classList.remove('to-left', 'to-right');
+          }, SCENE_FADE_MS),
         );
+        pages.classList.add('shown');
+        clearTimeout(pagesTimer);
+        pagesTimer = setTimeout(() => pages.classList.remove('shown'), PAGES_SHOWN_MS);
       }
+      incoming.classList.add('active');
     }
     scenes[view].render(ctx);
     refreshStats();
-    requestAnimationFrame(() => [...scenes[view].panes, stats].forEach((p) => p.align()));
+    // The scene was just rebuilt: put the highlight back, and refresh an open card with the new data.
+    applyFocus();
+    renderOpen();
+    requestAnimationFrame(() => [...scenes[view].panes, stats, detail].forEach((p) => p.align()));
   }
 
   let lastStats: { stats: SystemStats; mode: SystemStatsMode; unit: TemperatureUnit } | null = null;
 
   /** Shown always ('on'; at night only when something is wrong), or only when something is wrong ('alerts'). */
   function refreshStats(): void {
-    if (!lastStats || !last) return stats.show(false);
-    const { stats: st, mode, unit } = lastStats;
+    if (!last) return stats.show(false);
+    // While selecting, the pill always shows, with a ⚙: it is where settings open from.
+    const selecting = mode.kind !== 'browse';
+    const gear = selecting && opts.onSettings ? h('span', { class: 'g-sys-gear' }, '⚙') : null;
+    if (!lastStats) {
+      stats.show(gear !== null);
+      if (gear) stats.content.replaceChildren(gear);
+      return;
+    }
+    const { stats: st, mode: statsMode, unit } = lastStats;
     const levels = systemLevels(st);
     const alerting = levels.overall !== 'ok';
-    const visible = mode === 'on' ? alerting || last.phase !== 'night' : mode === 'alerts' && alerting;
+    const visible = selecting || (statsMode === 'on' ? alerting || last.phase !== 'night' : statsMode === 'alerts' && alerting);
     stats.show(visible);
     stats.element.classList.toggle('alerting', alerting);
-    if (visible) stats.content.replaceChildren(...renderStats(st, levels, unit));
+    if (visible) stats.content.replaceChildren(...renderStats(st, levels, unit), ...(gear ? [gear] : []));
   }
 
   function system(st: SystemStats, mode: SystemStatsMode, unit: TemperatureUnit): void {
@@ -236,23 +313,209 @@ export function createDisplay(): Display {
     refreshStats();
   }
 
-  // ◀ ▶ (the TV remote sends the same keys) step through the scenes; ▲ ▼ page the month screen through the coming
-  // months; Esc returns to the schedule.
-  window.addEventListener('keydown', (e) => {
-    if (!last) return;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-      manual = { view: stepView(shown ?? 'today', e.key === 'ArrowRight' ? 1 : -1), until: last.now.getTime() + MANUAL_HOLD_MS };
-    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      manual = stepMonth(shown ?? 'today', manual, e.key === 'ArrowDown' ? 1 : -1, last.now.getTime());
-    } else if (e.key === 'Escape') {
-      manual = null;
-    } else {
+  /** What can be selected on the screen now, in reading order (hidden panes and empty ones left out). */
+  function selectable(): HTMLElement[] {
+    if (!shown) return [];
+    const els = [...scenes[shown].element.querySelectorAll<HTMLElement>('[data-fk]'), stats.element, pages];
+    return els.filter((el) => el.dataset.fk && !el.closest('.g-pane.hidden') && el.getClientRects().length > 0);
+  }
+
+  const boxesOf = (els: HTMLElement[]): Box[] =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { key: el.dataset.fk!, x: r.left, y: r.top, w: r.width, h: r.height };
+    });
+
+  /** Highlights the selected element (after every render the elements are new, so this runs each time). */
+  function applyFocus(): void {
+    for (const el of element.querySelectorAll('.is-focus')) el.classList.remove('is-focus');
+    element.classList.toggle('selecting', mode.kind !== 'browse');
+    if (mode.kind !== 'select') return;
+    const els = selectable();
+    const keys = els.map((el) => el.dataset.fk!);
+    // First OK, or the selected thing is gone (an event ended and left the screen): land on the suggested one.
+    if (!mode.focus || !keys.includes(mode.focus)) {
+      mode = { kind: 'select', focus: initialFocus(keys, els.find((el) => 'fkPref' in el.dataset)?.dataset.fk ?? null) };
+    }
+    const focus = mode.focus;
+    els.find((el) => el.dataset.fk === focus)?.classList.add('is-focus');
+  }
+
+  /** Shows, refreshes or hides the full-screen card. */
+  function renderOpen(): void {
+    const open = mode.kind === 'open';
+    element.classList.toggle('detail-open', open);
+    detail.element.classList.toggle('open', open);
+    if (mode.kind !== 'open' || !last) return;
+    const target = mode.target;
+    const key = parseFocusKey(target);
+    const nodes = renderDetail(last, key, {
+      stats: lastStats?.stats ?? null,
+      unit: last.config.temperatureUnit,
+      settings: opts.onSettings !== null,
+    });
+    if (!nodes) {
+      // It's gone (removed from the calendar or the list): back to selecting.
+      mode = { kind: 'select', focus: target };
+      element.classList.remove('detail-open');
+      detail.element.classList.remove('open');
+      applyFocus();
       return;
     }
-    update({ ...last, now: new Date(last.now.getTime()) });
+    detailBody.replaceChildren(...nodes);
+    const keys = selectable().map((el) => el.dataset.fk!);
+    const canStep = sibling(keys, target, 1) !== target || sibling(keys, target, -1) !== target;
+    requestAnimationFrame(() => {
+      const max = Math.max(0, detailBody.scrollHeight - detailViewport.clientHeight);
+      scroll = Math.min(Math.max(scroll, 0), max);
+      detailBody.style.transform = scroll ? `translateY(${-scroll}px)` : '';
+      const chip = (k: string, label: string) => h('span', { class: 'd-key' }, h('span', { class: 'd-key-k' }, k), label);
+      detailKeys.replaceChildren(
+        ...[
+          canStep ? chip('◀ ▶', key.kind === 'list' ? 'Other list' : key.kind === 'day' ? 'Other days' : 'Previous · next') : null,
+          max > 0 ? chip('▲ ▼', 'Scroll') : null,
+          key.kind === 'system' && opts.onSettings ? chip('OK', 'Settings') : null,
+          chip('Back', 'Close'),
+        ].filter((n): n is HTMLSpanElement => n !== null),
+      );
+    });
+  }
+
+  /** Keeps the screen from rotating away while someone is using it, and gives up after a quiet spell. */
+  function hold(): void {
+    clearTimeout(idleTimer);
+    if (mode.kind === 'browse' || !shown || !last) return;
+    const ms = mode.kind === 'open' ? OPEN_IDLE_MS : SELECT_IDLE_MS;
+    if (!(manual && manual.until === Number.POSITIVE_INFINITY)) {
+      const offset = manual && manual.view === shown ? manual.monthOffset : undefined;
+      const until = Math.max(last.now.getTime() + ms, manual && manual.view === shown ? manual.until : 0);
+      manual = { view: shown, until, ...(offset !== undefined ? { monthOffset: offset } : {}) };
+    }
+    idleTimer = setTimeout(() => {
+      mode = { kind: 'browse' };
+      beforePages = null;
+      refreshMode();
+    }, ms);
+  }
+
+  /** After a key: the pill (with its ⚙), the highlight and the card, without rebuilding the scene. */
+  function refreshMode(): void {
+    refreshStats();
+    applyFocus();
+    renderOpen();
+    requestAnimationFrame(() => [stats, detail].forEach((p) => p.align()));
+  }
+
+  // The TV remote: arrows, OK and Back (shared/select.ts). Any arrow or OK shows the highlight; the arrows move it,
+  // and pushing past the edge of the screen (◀ ▶, nothing further that way) moves to the next screen, as on a TV.
+  // ▼ past the bottom reaches the page dots (◀ ▶ flick screens); on the month title ◀ ▶ change month. Back steps
+  // out, and while browsing returns to the schedule.
+  window.addEventListener('keydown', (e) => {
+    if (!last) return;
+    const k = remoteKey(e.key);
+    if (!k) return;
+    e.preventDefault();
+    if (mode.kind === 'browse') {
+      if (k === 'back') {
+        manual = null;
+        update({ ...last, now: new Date(last.now.getTime()) });
+        return;
+      }
+      mode = { kind: 'select', focus: null };
+      hold();
+      refreshMode();
+      return;
+    }
+    if (mode.kind === 'select') {
+      if (k === 'back') {
+        mode = { kind: 'browse' };
+        beforePages = null;
+      } else if (k === 'ok') {
+        if (mode.focus && parseFocusKey(mode.focus).kind === 'pages') {
+          mode = { kind: 'select', focus: beforePages };
+          beforePages = null;
+        } else if (mode.focus && !isControl(mode.focus)) {
+          mode = { kind: 'open', target: mode.focus };
+          scroll = 0;
+        }
+      } else {
+        const focus = mode.focus ?? '';
+        const nowMs = last.now.getTime();
+        /** Switch screen (or month) and keep the highlight on the control that did it, or let it land fresh. */
+        const go = (choice: ManualChoice, keep: string | null) => {
+          manual = choice;
+          mode = { kind: 'select', focus: keep };
+          update({ ...last!, now: new Date(nowMs) });
+          hold(); // after the switch: it holds the screen now shown
+        };
+        /** The next or previous screen; a pinned view (?view=) stays pinned. */
+        const screen = (step: 1 | -1): ManualChoice => ({
+          view: stepView(shown ?? 'today', step),
+          until: manual?.until === Number.POSITIVE_INFINITY ? manual.until : nowMs + MANUAL_HOLD_MS,
+        });
+        const kind = focus ? parseFocusKey(focus).kind : null;
+        if (kind === 'pages' && (k === 'left' || k === 'right')) {
+          // The carousel: one press, one screen; the highlight stays on the dots for the next flick.
+          return go(screen(k === 'right' ? 1 : -1), focus);
+        }
+        if (kind === 'pages' && k === 'up') {
+          mode = { kind: 'select', focus: beforePages };
+          beforePages = null;
+          applyFocus(); // lands on the suggested item if that one is gone
+        } else if (kind === 'month' && (k === 'left' || k === 'right')) {
+          return go(stepMonth('month', manual, k === 'right' ? 1 : -1, nowMs), focus);
+        } else {
+          const next = nearest(boxesOf(selectable().filter((el) => el !== pages)), focus, k);
+          if (next) mode = { kind: 'select', focus: next };
+          else if (k === 'down' && kind !== 'pages') {
+            // Past the bottom: the page dots, from where ◀ ▶ flick between screens.
+            beforePages = focus;
+            mode = { kind: 'select', focus: focusKey('pages') };
+          } else if (k === 'left' || k === 'right') {
+            // Past the side: the next screen, with the highlight on its suggested item.
+            return go(screen(k === 'right' ? 1 : -1), null);
+          }
+        }
+      }
+    } else {
+      const target = mode.target;
+      if (k === 'back') mode = { kind: 'select', focus: target };
+      else if (k === 'ok') {
+        if (parseFocusKey(target).kind === 'system' && opts.onSettings) {
+          mode = { kind: 'browse' };
+          opts.onSettings();
+        }
+      } else if (k === 'left' || k === 'right') {
+        const next = sibling(
+          selectable().map((el) => el.dataset.fk!),
+          target,
+          k === 'right' ? 1 : -1,
+        );
+        if (next !== target) {
+          mode = { kind: 'open', target: next };
+          scroll = 0;
+        }
+      } else {
+        scroll += (k === 'down' ? 1 : -1) * 320;
+      }
+    }
+    hold();
+    refreshMode();
   });
 
-  return { element, update, current: () => shown, system };
+  /** The next or previous screen straight away, with nothing selected (the demo's taps: phones have no arrows). */
+  function flick(step: 1 | -1): void {
+    if (!last) return;
+    clearTimeout(idleTimer);
+    mode = { kind: 'browse' };
+    beforePages = null;
+    const until = manual?.until === Number.POSITIVE_INFINITY ? manual.until : last.now.getTime() + MANUAL_HOLD_MS;
+    manual = { view: stepView(shown ?? 'today', step), until };
+    update({ ...last, now: new Date(last.now.getTime()) });
+    refreshStats();
+  }
+
+  return { element, update, current: () => shown, system, flick };
 }
 
 // ---------- today ----------
@@ -310,7 +573,10 @@ function renderNext(ctx: Ctx): Node[] {
         const detail = i === lead ? details(i, dayKey, ctx, soon) : [];
         return h(
           'div',
-          { class: `g-row ${toneClass(i)}${soon ? ' soon' : ''}${detail.length ? ' lead' : ''}` },
+          {
+            class: `g-row ${toneClass(i)}${soon ? ' soon' : ''}${detail.length ? ' lead' : ''}`,
+            ...fk(focusKey('event', i.event.id, dayKey), i === lead),
+          },
           badge(i),
           h('div', { class: 'g-row-main' }, h('div', { class: 'g-title' }, i.event.title), ...detail),
           h('span', { class: 'g-when' }, soon ? formatIn(ctx.next!.minutes) : shortTime(i.timeLabel)),
@@ -319,7 +585,7 @@ function renderNext(ctx: Ctx): Node[] {
       meal
         ? h(
             'div',
-            { class: 'g-row tone-family meal' },
+            { class: 'g-row tone-family meal', ...fk(focusKey('day', '', dayKey)) },
             h('span', { class: 'g-badge' }, '🍽️'),
             h('span', { class: 'g-title' }, meal.title),
             h('span', { class: 'g-when' }, meal.label),
@@ -332,7 +598,7 @@ function renderNext(ctx: Ctx): Node[] {
   return [
     h(
       'div',
-      { class: `g-count${c.festival ? ' festival' : ''}` },
+      { class: `g-count${c.festival ? ' festival' : ''}`, ...fk(focusKey('day', '', c.key), true) },
       h('span', { class: 'g-count-emoji' }, eventEmoji(c.title) ?? '✨'),
       h('span', { class: 'g-count-n' }, String(c.days)),
       h(
@@ -400,7 +666,7 @@ function renderDots(ctx: Ctx): Node[] {
   return days.map(({ key, items }, idx) =>
     h(
       'div',
-      { class: `g-day${idx === 0 ? ' today' : ''}` },
+      { class: `g-day${idx === 0 ? ' today' : ''}`, ...fk(focusKey('day', '', key)) },
       h('span', { class: 'g-day-l' }, LETTERS[dayOf(key)]!),
       h('span', { class: 'g-day-n' }, String(Number(key.slice(8)))),
       h(
@@ -430,7 +696,7 @@ function renderLists(ctx: Ctx): Node[] {
     .map((l) =>
       h(
         'div',
-        { class: 'g-list' },
+        { class: 'g-list', ...fk(focusKey('list', l.id)) },
         h(
           'div',
           { class: 'g-list-head' },
@@ -485,7 +751,7 @@ function renderWeek(ctx: Ctx): Node[] {
       { class: `g-col${idx === 0 ? ' today' : ''}${items.some((i) => isFestival(i.event.title)) ? ' festival' : ''}` },
       h(
         'div',
-        { class: 'g-col-head' },
+        { class: 'g-col-head', ...fk(focusKey('day', '', key), today && !next) },
         h('span', { class: 'g-col-day' }, idx === 0 ? 'Today' : SHORT_DAYS[dayOf(key)]!),
         h('span', { class: 'g-col-n' }, String(Number(key.slice(8)))),
       ),
@@ -501,7 +767,7 @@ function renderWeek(ctx: Ctx): Node[] {
       ...shown.map((i) =>
         h(
           'div',
-          { class: `g-ev ${toneClass(i)}${i.ended ? ' ended' : ''}` },
+          { class: `g-ev ${toneClass(i)}${i.ended ? ' ended' : ''}`, ...fk(focusKey('event', i.event.id, key), i === next) },
           h('div', { class: 'g-ev-title' }, emojiPrefix(i), i.event.title),
           h('div', { class: 'g-ev-time' }, shortTime(rangeLabel(i, key, ctx.tz))),
           today && !i.ended && i.event.location ? h('div', { class: 'g-ev-place' }, `📍 ${i.event.location}`) : null,
@@ -528,15 +794,15 @@ function renderMonth(ctx: Ctx, offset = 0): Node[] {
   return [
     h(
       'div',
-      { class: 'g-month-title' },
+      { class: 'g-month-title', ...fk(focusKey('month')) },
       MONTHS[mon - 1]!,
       h('span', { class: 'g-month-year' }, String(year)),
       // ▲ ▼ on the remote page through the months; the arrow fades where there's nowhere further to go.
       h(
         'span',
         { class: 'g-month-nav' },
-        h('span', { class: offset > 0 ? '' : 'off' }, '▲'),
-        h('span', { class: offset < MONTHS_AHEAD ? '' : 'off' }, '▼'),
+        h('span', { class: offset > 0 ? '' : 'off' }, '◀'),
+        h('span', { class: offset < MONTHS_AHEAD ? '' : 'off' }, '▶'),
       ),
     ),
     h('div', { class: 'g-month-head' }, ...weekdayOrder(SHORT_DAYS, weekStart).map((d) => h('span', null, d))),
@@ -555,7 +821,7 @@ function renderMonth(ctx: Ctx, offset = 0): Node[] {
           .join(' ');
         return h(
           'div',
-          { class: cls },
+          { class: cls, ...fk(focusKey('day', '', key), key === (offset ? `${grid.month}-01` : todayKey)) },
           h(
             'div',
             { class: 'g-cell-head' },
