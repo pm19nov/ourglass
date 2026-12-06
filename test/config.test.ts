@@ -10,7 +10,7 @@ const base = { LATITUDE: '52.52', LONGITUDE: '13.41' };
 describe('loadConfig', () => {
   it('has sensible defaults: °F, 12-hour, Sunday, stats on, no photos', () => {
     const c = loadConfig(base);
-    expect(c.display).toEqual({ temperatureUnit: 'F', clock: '12h', weekStart: 0, systemStats: 'on' });
+    expect(c.display).toEqual({ temperatureUnit: 'F', clock: '12h', weekStart: 0, systemStats: 'on', worldClocks: [] });
     expect(c.photos.albumUrl).toBeNull();
     expect(c.photos.folder).toBeNull();
     expect(c.host).toBe('127.0.0.1');
@@ -24,7 +24,14 @@ describe('loadConfig', () => {
 
   it('accepts friendly spellings for the display formats', () => {
     const c = loadConfig({ ...base, TEMPERATURE_UNIT: 'Celsius', CLOCK_FORMAT: '24', WEEK_START: 'Mon', SYSTEM_STATS: 'ALERTS' });
-    expect(c.display).toEqual({ temperatureUnit: 'C', clock: '24h', weekStart: 1, systemStats: 'alerts' });
+    expect(c.display).toEqual({ temperatureUnit: 'C', clock: '24h', weekStart: 1, systemStats: 'alerts', worldClocks: [] });
+  });
+
+  it('reads world clocks and rejects unknown zones', () => {
+    expect(loadConfig({ ...base, WORLD_CLOCKS: 'Mumbai=Asia/Kolkata' }).display.worldClocks).toEqual([
+      { label: 'Mumbai', timeZone: 'Asia/Kolkata' },
+    ]);
+    expect(() => loadConfig({ ...base, WORLD_CLOCKS: 'Mumbai=Bombay' })).toThrow(/WORLD_CLOCKS/);
   });
 
   it('lists every problem at once, naming the variable', () => {

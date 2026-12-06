@@ -1443,6 +1443,38 @@ body.demo {
   gap: 48px;
   font-size: 32px;
 }
+/* World clocks (WORLD_CLOCKS) at the foot of the clock's card. */
+.d-clocks {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 8px;
+  margin-top: 40px;
+  padding: 24px 32px;
+  border-radius: 28px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.d-clock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.d-clock-time {
+  font-size: 64px;
+  font-weight: 300;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+.d-clock-ampm {
+  margin-left: 8px;
+  font-size: 26px;
+  font-weight: 500;
+  opacity: 0.7;
+}
+.d-clock-note {
+  font-size: 24px;
+  opacity: 0.65;
+}
 .d-strip {
   display: grid;
   grid-auto-flow: column;

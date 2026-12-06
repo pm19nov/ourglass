@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { DEFAULT_NIGHT } from '../../shared/brief.js';
 import { parseClockTime, type TvSchedule } from '../../shared/tvSchedule.js';
 import { parseHoursRange, parseRotation } from '../../shared/views.js';
+import { parseWorldClocks, type WorldClock } from '../../shared/worldClock.js';
 import type { ClockFormat, SystemStatsMode, TemperatureUnit, ViewSchedule, WeekStart } from '../../shared/types.js';
 import { type Feed, parseFeeds } from './calendar/feeds.js';
 
@@ -122,6 +123,17 @@ const schema = z
     CLOCK_FORMAT: choice<ClockFormat>('CLOCK_FORMAT', { '12h': '12h', '12': '12h', '24h': '24h', '24': '24h' }, '12h'),
     WEEK_START: choice<WeekStart>('WEEK_START', { sunday: 0, sun: 0, monday: 1, mon: 1 }, 0),
     SYSTEM_STATS: choice<SystemStatsMode>('SYSTEM_STATS', { on: 'on', alerts: 'alerts', off: 'off' }, 'on'),
+    WORLD_CLOCKS: z
+      .string()
+      .default('')
+      .transform((v, ctx) => {
+        try {
+          return parseWorldClocks(v, isValidTimeZone);
+        } catch (err) {
+          ctx.addIssue({ code: 'custom', message: (err as Error).message });
+          return z.NEVER;
+        }
+      }),
     PHOTOS_FOLDER: optionalText,
     TODOIST_API_TOKEN: optionalText.pipe(
       z
@@ -176,7 +188,14 @@ export interface Config {
   locationName: string;
   timezone: string;
   names: { you: string; partner: string; kids: string; family: string };
-  display: { temperatureUnit: TemperatureUnit; clock: ClockFormat; weekStart: WeekStart; systemStats: SystemStatsMode };
+  display: {
+    temperatureUnit: TemperatureUnit;
+    clock: ClockFormat;
+    weekStart: WeekStart;
+    systemStats: SystemStatsMode;
+    /** WORLD_CLOCKS: other time zones on the clock's full-screen card. */
+    worldClocks: WorldClock[];
+  };
   /** Switching the TV on and off over HDMI-CEC (Raspberry Pi; ignored where there is no CEC). */
   tv: { control: boolean; schedule: TvSchedule };
   /** Night mode hours: from TV off to TV on when Ourglass controls the TV, else 22:00–05:00. */
@@ -232,7 +251,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     names: { you: e.NAME_YOU, partner: e.NAME_PARTNER, kids: e.NAME_KIDS, family: e.NAME_FAMILY },
     tv: { control: e.TV_CONTROL === 'on', schedule: { onAt: e.TV_ON_AT, offAt: e.TV_OFF_AT } },
     night: e.TV_CONTROL === 'on' && e.TV_OFF_AT !== null ? { from: e.TV_OFF_AT, to: e.TV_ON_AT ?? DEFAULT_NIGHT.to } : DEFAULT_NIGHT,
-    display: { temperatureUnit: e.TEMPERATURE_UNIT, clock: e.CLOCK_FORMAT, weekStart: e.WEEK_START, systemStats: e.SYSTEM_STATS },
+    display: {
+      temperatureUnit: e.TEMPERATURE_UNIT,
+      clock: e.CLOCK_FORMAT,
+      weekStart: e.WEEK_START,
+      systemStats: e.SYSTEM_STATS,
+      worldClocks: e.WORLD_CLOCKS,
+    },
     calendar: {
       serverUrl: e.CALDAV_URL,
       accounts: [
