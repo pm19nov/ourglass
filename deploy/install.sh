@@ -50,7 +50,7 @@ systemctl --user enable --now ourglass.service ourglass-watchdog.service
 FULL_DESKTOP="${OURGLASS_FULL_DESKTOP:-$(sed -n 's/^OURGLASS_FULL_DESKTOP=\([0-9]\).*/\1/p' "$ROOT/.env" | tail -1)}"
 if [ "$FULL_DESKTOP" = 1 ]; then deploy/lean-session.sh full; else deploy/lean-session.sh lean; fi
 
-# The TV remote's OK and Back buttons (deploy/ourglass-remote.hwdb): OK twice opens the phone setup, Back closes it.
+# The TV remote's OK and Back buttons (deploy/ourglass-remote.hwdb): OK opens what is highlighted, Back closes it.
 # The kernel sends them as keys the browser can't see; this makes them Enter and Esc. Needs sudo without a password,
 # like the lean session above, and applies straight away to the remote's input devices only.
 REMOTE_HWDB=/etc/udev/hwdb.d/70-ourglass-remote.hwdb
@@ -59,7 +59,7 @@ if command -v systemd-hwdb >/dev/null && ! cmp -s deploy/ourglass-remote.hwdb "$
     for dev in /sys/class/input/event*; do
       if grep -qs '^vc4-hdmi-[0-9]*$' "$dev/device/name"; then sudo -n udevadm trigger --action=change "$dev" || true; fi
     done
-    echo "✓ TV remote: OK and Back buttons set up (OK twice changes settings)"
+    echo "✓ TV remote: OK and Back buttons set up "
   else
     echo "! Could not set up the TV remote's OK and Back buttons (needs sudo); the arrows still work" >&2
   fi

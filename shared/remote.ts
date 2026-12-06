@@ -1,15 +1,12 @@
 /**
- * Changing settings from the TV remote: press OK, then OK again within a few seconds, and the phone-setup QR code
- * appears. Back closes it again. Two presses, so a stray OK never covers the screen.
+ * The phone-setup QR code and the TV remote. Settings open from the ⚙ on the device pane: OK selects it, OK opens
+ * its card, OK there shows the QR code (shared/select.ts). While the code is on screen it owns the remote: Back
+ * closes a session opened that way, and every other key is swallowed, so nothing moves behind the card.
  *
  * On a Raspberry Pi the TV remote's OK and Back arrive as Enter and Escape (deploy/ourglass-remote.hwdb); a keyboard
  * or a USB/Bluetooth remote sends them directly.
  */
 
-/** How long the first OK waits for the second. */
-export const OK_AGAIN_MS = 5_000;
-
-const OK_KEYS = new Set(['Enter', 'Select']);
 const BACK_KEYS = new Set(['Escape', 'BrowserBack', 'GoBack']);
 
 export interface SetupState {
@@ -18,11 +15,11 @@ export interface SetupState {
 }
 
 /**
- * What a key press means for setup: `arm` (first OK: ask for a second), `open` (second OK in time), `close` (Back
- * while a requested session shows), or null (nothing to do with setup).
+ * What a key press means while setup is showing: `close` (Back on a session opened from the remote), `swallow`
+ * (anything else: the QR card stays and nothing behind it reacts), or null when setup isn't showing.
+ * First-run setup never closes: there is nothing to go back to.
  */
-export function setupKey(key: string, setup: SetupState, armedUntil: number, now: number): 'arm' | 'open' | 'close' | null {
-  if (setup.active) return BACK_KEYS.has(key) && setup.reason === 'requested' ? 'close' : null;
-  if (!OK_KEYS.has(key)) return null;
-  return now <= armedUntil ? 'open' : 'arm';
+export function setupKey(key: string, setup: SetupState): 'close' | 'swallow' | null {
+  if (!setup.active) return null;
+  return BACK_KEYS.has(key) && setup.reason === 'requested' ? 'close' : 'swallow';
 }

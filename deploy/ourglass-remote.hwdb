@@ -2,7 +2,7 @@
 #
 # The Pi's kernel turns the TV remote's buttons into key presses, but OK becomes KEY_OK and Back/Exit becomes KEY_EXIT,
 # which the desktop passes to the browser as nothing usable. Here OK (CEC "Select", 0x00) becomes Enter and Back/Exit
-# (CEC 0x0d) becomes Esc, so the display can open the phone-setup QR code (OK twice) and close it again (Back).
+# (CEC 0x0d) becomes Esc, so the display can select and open things (OK) and close them again (Back).
 # The arrows already arrive as arrow keys. The device is named vc4-hdmi-0 / vc4-hdmi-1 (Pi 4, 400 and 5).
 evdev:name:vc4-hdmi-*:*
  KEYBOARD_KEY_00=enter
