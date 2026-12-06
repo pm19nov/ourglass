@@ -42,6 +42,11 @@ const config: DisplayConfig = {
   clock: fahrenheit ? '12h' : '24h',
   weekStart: fahrenheit ? 0 : 1,
   systemStats: 'on',
+  worldClocks: [
+    { label: 'London', timeZone: 'Europe/London' },
+    { label: 'Mumbai', timeZone: 'Asia/Kolkata' },
+    { label: 'Tokyo', timeZone: 'Asia/Tokyo' },
+  ],
   night: { from: 22 * 60, to: 5 * 60 },
   serverVersion: 'demo',
 };

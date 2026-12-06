@@ -37,6 +37,7 @@ saved passwords or links back.
 | `TEMPERATURE_UNIT` | `fahrenheit` | `fahrenheit` or `celsius` (`F`/`C` also work). |
 | `CLOCK_FORMAT` | `12h` | `12h` or `24h`. |
 | `WEEK_START` | `sunday` | First column of the month grid: `sunday` or `monday`. |
+| `WORLD_CLOCKS` | (none) | Up to 6 other time zones on the clock's full-screen card, e.g. `Mumbai=Asia/Kolkata, London=Europe/London`: each shows its time, “Tomorrow” when its date is ahead, and the difference (+10h 30m). A bare zone (`Europe/London`) uses its city name. |
 | `SYSTEM_STATS` | `on` | Device stats pill: `on`, `alerts` (only when the device is hot, low on power or low on memory), or `off`. At night, `on` behaves like `alerts`. |
 
 ## TV (Raspberry Pi, HDMI-CEC)

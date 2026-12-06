@@ -16,6 +16,9 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 - **A screen carousel:** screens slide in from the side. Push past the edge of a screen, or go ▼ to the page dots and
   flick ◀ ▶, to move between Home, Week and Month; ◀ ▶ on the month title change month.
 
+- **World clocks:** `WORLD_CLOCKS=Mumbai=Asia/Kolkata, London=Europe/London` adds those times to the clock's
+  full-screen card, with "Tomorrow" when their date is ahead and the difference (+10h 30m). Up to six.
+
 ### Changed
 - **Settings open from ⚙ on the device card** (select the stats pill, OK, then OK) instead of pressing OK twice.
 

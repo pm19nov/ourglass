@@ -12,6 +12,7 @@ import { type FocusKey } from '../../shared/select.js';
 import { formatDeviceTemp, systemLevels } from '../../shared/system.js';
 import { zonedToInstant } from '../../shared/time.js';
 import type { SystemStats, TemperatureUnit } from '../../shared/types.js';
+import { compareZones } from '../../shared/worldClock.js';
 import { h } from './dom.js';
 import { describeWeather, locationArrow, weatherIcon } from './icons.js';
 import { shortTime, toneClass } from './fader.js';
@@ -72,7 +73,28 @@ function wallTime(ctx: Ctx, wall: string, withMinutes = true): string {
 const rain = (chance: number | null) => (chance !== null && chance >= 20 ? h('span', { class: 'd-rain' }, `💧${chance}%`) : null);
 
 function weatherCard(ctx: Ctx): Node[] {
-  return weatherNodes(ctx).filter((n): n is Node => n !== null);
+  return [...weatherNodes(ctx), worldClocks(ctx)].filter((n): n is Node => n !== null);
+}
+
+/** WORLD_CLOCKS: the time where family lives, with "Tomorrow" when their date is ahead and how far ahead. */
+function worldClocks(ctx: Ctx): HTMLElement | null {
+  const clocks = ctx.config.worldClocks ?? [];
+  if (!clocks.length) return null;
+  return h(
+    'div',
+    { class: 'd-clocks' },
+    ...clocks.map((c) => {
+      const { time, period } = formatClock(ctx.now, c.timeZone);
+      const { day, offset } = compareZones(ctx.now, ctx.tz, c.timeZone);
+      return h(
+        'div',
+        { class: 'd-clock' },
+        h('span', { class: 'd-k' }, c.label),
+        h('span', { class: 'd-clock-time' }, time, period ? h('span', { class: 'd-clock-ampm' }, period) : null),
+        h('span', { class: 'd-clock-note' }, day ? `${day} · ${offset}` : offset),
+      );
+    }),
+  );
 }
 
 function weatherNodes(ctx: Ctx): (Node | null)[] {
