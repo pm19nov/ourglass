@@ -22,6 +22,7 @@ import { setClockFormat } from '../../shared/format.js';
 import type { CalendarEvent, DisplayConfig, Photo, Sourced, SystemStats, TodoList, Weather } from '../../shared/types.js';
 import { getJson } from './api.js';
 import { DEMO } from './demo.js';
+import { watchGamepads } from './gamepad.js';
 import { createDisplay } from './glass.js';
 
 export interface Ctx {
@@ -358,6 +359,9 @@ if (!DEMO) {
     true,
   );
 }
+
+// A game controller (Xbox over Bluetooth) works like the remote: D-pad or left stick, A for OK, B for Back.
+watchGamepads();
 
 poll<Sourced<Weather>>('weather', '/api/weather', 5 * MINUTE, (w) => (weather = w));
 poll<Sourced<CalendarEvent[]>>('events', '/api/events', 2 * MINUTE, (e) => (events = e));

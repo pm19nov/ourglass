@@ -35,6 +35,7 @@ Ourglass is a small Node server and a framework-free web page, both written in T
 | `web/src/glass.ts` | The four screens, the glass panes, the stats pill and the TV remote (select, open, the screen carousel). |
 | `web/src/detail.ts` | The full-screen cards the remote opens: weather, an event, a day, a list, the device. |
 | `shared/select.ts` | The remote's pure logic: key map, focus keys and the spatial move to the nearest item. |
+| `shared/gamepad.ts`, `web/src/gamepad.ts` | A game controller as the remote: D-pad/stick, A and B become the same key events (with repeat), read only while a pad is connected. |
 | `web/src/demo.ts` | The live demo's built-in data (`npm run build:demo`, published to GitHub Pages by `.github/workflows/pages.yml`). |
 | `web/src/fader.ts` | The photo crossfade, and whether a photo fills the screen or is shown whole. |
 | `deploy/` | systemd user units (templates), the kiosk launcher (`kiosk.sh`, Chromium's flags), `lean-session.sh` (which desktop programs run around the kiosk), `install.sh`, `uninstall.sh`, and `activate.sh` (switch to a release with a health check and automatic rollback; the decision logic is `server/src/release.ts`). |

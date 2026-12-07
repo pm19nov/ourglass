@@ -19,6 +19,10 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 - **World clocks:** `WORLD_CLOCKS=Mumbai=Asia/Kolkata, London=Europe/London` adds those times to the clock's
   full-screen card, with "Tomorrow" when their date is ahead and the difference (+10h 30m). Up to six.
 
+- **An Xbox controller works as the remote:** the D-pad or left stick move (hold to repeat), A opens and B goes back,
+  everywhere the TV remote works. Pair it over Bluetooth once (docs/raspberry-pi.md); it reconnects when switched on.
+  The page reads the controller only while it's connected.
+
 ### Changed
 - **Settings open from ⚙ on the device card** (select the stats pill, OK, then OK) instead of pressing OK twice.
 
