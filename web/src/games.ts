@@ -43,6 +43,7 @@ export interface GamesUi {
 
 const END_TEXT: Partial<Record<NonNullable<GamesState['ended']>['reason'], string>> = {
   'no-controller': 'Game saved: the controller went to sleep',
+  idle: 'Game saved: nobody was playing',
   crashed: 'The game stopped unexpectedly',
 };
 
@@ -181,6 +182,10 @@ export function createGames(opts: GamesOptions): GamesUi {
       playing(game.title);
     } catch (err) {
       console.warn('[games]', err);
+      // The answer may have been lost while the game started anyway (a slow start, a server restart): if one is
+      // playing, it has the TV and the controller, and the shelf must not take them back.
+      const state = await load();
+      if (state?.playing) return playing(state.playing.title);
       opts.onPlaying(false);
       opts.hint(err instanceof Error && err.message.length < 90 ? err.message : 'Couldn’t start the game', 7_000);
       show('shelf');
@@ -209,8 +214,8 @@ export function createGames(opts: GamesOptions): GamesUi {
     const message = state.ended && state.ended.at !== lastEndedAt ? END_TEXT[state.ended.reason] : undefined;
     lastEndedAt = state.ended?.at ?? lastEndedAt;
     if (message) opts.hint(message, 6_000);
-    // Left alone by the players (the controller slept): straight back to the calendar.
-    if (state.ended?.reason === 'no-controller') return show('closed');
+    // Left alone by the players (the controller slept, or nobody pressed anything): straight back to the calendar.
+    if (state.ended?.reason === 'no-controller' || state.ended?.reason === 'idle') return show('closed');
     show('shelf');
     renderShelf();
   }

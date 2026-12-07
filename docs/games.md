@@ -62,14 +62,30 @@ button and B (right) is the NES A button. The left stick works as the D-pad. Two
 **It saves your place.** Ending a game, however it ends, writes a resume point; starting the same game again picks up
 where you left off. In-game saves (battery saves) are kept too, in `~/ourglass/data/games-state`.
 
-**Nobody playing?** With no controller connected for 2 minutes (an Xbox controller switches itself off after 15 idle
-minutes), the game is saved and ended, and the calendar comes back.
+**Nobody playing?** The game is saved and ended, and the calendar comes back, when no controller has been connected for
+2 minutes (an Xbox controller switches itself off after 15 idle minutes), or when nobody has pressed anything for 20
+minutes (a PlayStation controller stays on until its battery runs out, so the server watches the buttons too).
 
 ## Controllers
 
-Any controller Linux knows as a gamepad should work. Tested on a Pi 4: the Xbox Series X|S controller (model 1914) over
-Bluetooth. Expected to work the same way, but not yet tried: the Xbox One S controller (1708), DualShock 4 (PS4) and
-DualSense (PS5), which Chromium and SDL give the same button layout. Over Bluetooth a controller pairs once, then
+Any controller Linux knows as a gamepad should work, and every connected controller drives the display (a second one
+left on never gets in the way). Tested on a Pi 4:
+
+- **Xbox Series X|S controller (model 1914)**, real hardware over Bluetooth: pairing, the display, games.
+- **DualShock 4 (PS4) and DualSense (PS5)**, emulated: virtual devices identical to what Linux's `hid-playstation`
+  driver makes for a real one over Bluetooth (the pad, its touchpad and its motion sensors, with the same names, ids
+  and buttons). Checked through the whole path on the Pi: Chromium gives both the standard layout (✕ = A, ○ = B,
+  PS = the Xbox button), RetroArch's SDL reads them as "PS4 Controller" / "PS5 Controller" with every button right,
+  the touchpad doesn't move a pointer, and on the real kiosk PS opened the shelf, ✕ started a game, Create + Options
+  quit it and ○ closed the shelf. Not yet tried with a real PlayStation controller.
+- Expected to work the same way, not yet tried: the Xbox One S controller (1708).
+
+A controller of an unknown make still gets the basics on the display (its bottom and right face buttons as OK and
+Back, and the left stick).
+
+To check a change without a PlayStation controller, `scripts/virtual-pad.py` makes the same virtual DualShock 4 or
+DualSense on the Pi and presses its buttons: `sudo python3 scripts/virtual-pad.py dualsense w:3000 p:ps w:1500 p:cross`
+opens the shelf on the TV and plays the highlighted game. Over Bluetooth a controller pairs once, then
 reconnects when switched on. Older Xbox One controllers (1537, 1697) have no Bluetooth: use a USB cable.
 
 | Controller | Pairing mode |

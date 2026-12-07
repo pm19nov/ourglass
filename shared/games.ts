@@ -142,7 +142,7 @@ export interface GamesState {
   ended: { title: string; reason: GameEndReason; at: string } | null;
 }
 
-export type GameEndReason = 'quit' | 'no-controller' | 'crashed' | 'stopped';
+export type GameEndReason = 'quit' | 'no-controller' | 'idle' | 'crashed' | 'stopped';
 
 /** Shelf order: by title, ignoring a leading "The", then by console. */
 export function sortGames<T extends Pick<Game, 'title' | 'systemName'>>(games: T[]): T[] {
@@ -172,12 +172,22 @@ export function shelfMove(index: number, count: number, columns: number, dir: 'l
 }
 
 /**
- * Ends a game whose players have gone: no controller connected for this long (an Xbox controller switches itself off
- * after 15 idle minutes; a PlayStation one after its own timer). The display then returns to the calendar.
+ * Ends a game whose players have gone: no controller connected for this long. An Xbox controller switches itself off
+ * after 15 idle minutes, so this follows soon after; a PlayStation controller connected to a computer never does
+ * (it stays on until its battery runs out), which is what GAME_IDLE_MS is for. The display then returns to the
+ * calendar, and the game's resume point is saved.
  */
 export const NO_CONTROLLER_GRACE_MS = 2 * 60_000;
 
 /** Whether to end the game now, given when a controller was last seen connected. */
 export function shouldEndForNoController(lastControllerAt: number, now: number, grace = NO_CONTROLLER_GRACE_MS): boolean {
   return now - lastControllerAt >= grace;
+}
+
+/** Ends a game nobody has pressed a button in for this long, controller connected or not. */
+export const GAME_IDLE_MS = 20 * 60_000;
+
+/** Whether to end the game now, given when a controller was last used. */
+export function shouldEndForIdle(lastInputAt: number, now: number, idle = GAME_IDLE_MS): boolean {
+  return now - lastInputAt >= idle;
 }

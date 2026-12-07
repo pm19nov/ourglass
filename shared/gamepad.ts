@@ -85,6 +85,38 @@ export function padStep(state: PadState, pad: PadSnapshot, now: number): { state
   return { state: { held: dir, repeatAt, ok, back, guide }, keys };
 }
 
+/** One connected pad as the page reads it: its layout ("standard" or not) and its buttons and sticks. */
+export interface PadReading {
+  mapping: string;
+  pressed: readonly boolean[];
+  axes: readonly number[];
+}
+
+/**
+ * Every connected pad as one: whichever is in someone's hands drives the display, so a second controller (a
+ * brother's, a spare left on) never gets in the way of the first, whichever order they connected in.
+ *
+ * A pad without the standard layout (an unknown make, an old kernel) still gets the basics: on Linux its first two
+ * buttons are the bottom and right face buttons and its first two axes the left stick. Nothing else of it is used,
+ * as its other buttons and axes could be anything (a trigger resting at -1 must not hold a direction).
+ */
+export function mergePads(pads: readonly PadReading[]): PadSnapshot {
+  const pressed: boolean[] = [];
+  const axes = [0, 0];
+  for (const pad of pads) {
+    const standard = pad.mapping === 'standard';
+    const buttons = standard ? pad.pressed : pad.pressed.slice(0, 2);
+    buttons.forEach((down, i) => {
+      if (down) pressed[i] = true;
+    });
+    for (const i of [0, 1]) {
+      const v = pad.axes[i] ?? 0;
+      if (Number.isFinite(v) && Math.abs(v) > Math.abs(axes[i]!)) axes[i] = v;
+    }
+  }
+  return { pressed, axes };
+}
+
 /** Whether anything on the pad is in use: the page reads it quickly while it is, slowly when it isn't. */
 export function padActive(state: PadState): boolean {
   return state.held !== null || state.ok || state.back || state.guide;

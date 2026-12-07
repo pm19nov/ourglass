@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   GAMES_KEY,
+  mergePads,
   PAD_IDLE,
   type PadSnapshot,
   type PadState,
@@ -128,5 +129,39 @@ describe('padDirection: the left stick', () => {
 
   it('the D-pad wins over the stick', () => {
     expect(padDirection(pad([14], 0.9, 0), null)).toBe('ArrowLeft');
+  });
+});
+
+describe('mergePads: every connected controller at once', () => {
+  const idle = (mapping = 'standard') => ({ mapping, ...pad() });
+
+  it('lets the controller in use drive, whichever slot it is in', () => {
+    const used = { mapping: 'standard', ...pad([0], 0.9, 0) };
+    for (const pads of [
+      [idle(), used],
+      [used, idle()],
+    ]) {
+      expect(padStep(PAD_IDLE, mergePads(pads), 0).keys.sort()).toEqual(['ArrowRight', 'Enter']);
+    }
+  });
+
+  it('takes the stick pushed furthest, so a resting stick never cancels a pushed one', () => {
+    const merged = mergePads([
+      { mapping: 'standard', ...pad([], 0.1, -0.05) },
+      { mapping: 'standard', ...pad([], -0.8, 0.2) },
+    ]);
+    expect(merged.axes).toEqual([-0.8, 0.2]);
+  });
+
+  it('gives an unknown pad only OK, Back and the stick, never its other buttons', () => {
+    const raw = { mapping: '', pressed: Array.from({ length: 17 }, (_, i) => i === 1 || i >= 12), axes: [0, 0.9, -1, 0, 0, -1] };
+    const merged = mergePads([raw]);
+    expect(merged.pressed.filter(Boolean)).toHaveLength(1);
+    expect(padStep(PAD_IDLE, merged, 0).keys.sort()).toEqual(['ArrowDown', 'Escape']);
+  });
+
+  it('is nothing at all with no pads, and ignores broken readings', () => {
+    expect(padStep(PAD_IDLE, mergePads([]), 0).keys).toEqual([]);
+    expect(mergePads([{ mapping: 'standard', pressed: [], axes: [Number.NaN, 0] }]).axes).toEqual([0, 0]);
   });
 });

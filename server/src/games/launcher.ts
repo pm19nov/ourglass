@@ -8,13 +8,22 @@
  *   Pi 4), then systemd kills whatever is left after 10 s.
  *
  * While a game runs, the launcher checks every couple of seconds whether it is still running (so the display comes
- * back as soon as it ends) and whether any controller is still connected: with none for 2 minutes it ends the game,
- * so a display left on a game goes back to the calendar by itself.
+ * back as soon as it ends), whether any controller is still connected (none for 2 minutes ends the game) and whether
+ * anyone is using one (nobody for 20 minutes ends it too: a PlayStation controller never switches itself off). So a
+ * display left on a game goes back to the calendar by itself, with the game's resume point saved.
  */
 import { execFile } from 'node:child_process';
 import { access, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { type GameEndReason, type GameSession, type GamesState, shouldEndForNoController, systemById } from '../../../shared/games.js';
+import {
+  type GameEndReason,
+  type GameSession,
+  type GamesState,
+  shouldEndForIdle,
+  shouldEndForNoController,
+  systemById,
+} from '../../../shared/games.js';
+import type { InputActivity } from './activity.js';
 import type { GameLibrary } from './library.js';
 import { corePath, type RetroArchPaths, retroarchConfig } from './retroarch.js';
 
@@ -76,6 +85,8 @@ export interface LauncherOptions {
   /** The ALSA device for the TV (GAMES_AUDIO_DEVICE, or found from the HDMI port in use). */
   audioDevice: () => Promise<string>;
   controllerConnected: () => Promise<boolean>;
+  /** Whether the controllers are being used (JoystickActivity); without it a game never ends for being idle. */
+  activity?: InputActivity;
   /** Where the RetroArch configuration and the running session are written. */
   stateDir: string;
   memoryMaxMb?: number;
@@ -91,6 +102,7 @@ export class CoreMissingError extends Error {}
 
 interface Playing extends GameSession {
   lastControllerAt: number;
+  lastInputAt: number;
 }
 
 export class GameLauncher {
@@ -99,6 +111,8 @@ export class GameLauncher {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private stopping: GameEndReason | null = null;
   private starting = false;
+  /** The check under way, so the timer and stop() never run two at once (and never finish a game twice). */
+  private checking: Promise<void> | null = null;
   private readonly runner: UnitRunner;
 
   constructor(private readonly opts: LauncherOptions) {
@@ -145,6 +159,7 @@ export class GameLauncher {
       title: saved?.title ?? 'Game',
       startedAt: saved?.startedAt ?? new Date(this.now()).toISOString(),
       lastControllerAt: this.now(),
+      lastInputAt: this.now(),
     };
     this.opts.log?.(`games: "${this.playing.title}" is still running`);
     this.schedule();
@@ -152,17 +167,18 @@ export class GameLauncher {
 
   async play(id: string): Promise<GameSession> {
     if (this.busy()) throw new GameBusyError(`"${this.playing?.title ?? 'a game'}" is already playing`);
-    const game = await this.opts.library.get(id);
-    if (!game) throw new GameNotFoundError('no such game (was it removed from the games folder?)');
-    const system = systemById(game.system)!;
-    const core = corePath(this.opts.paths.coreDir, system.core);
-    try {
-      await access(core);
-    } catch {
-      throw new CoreMissingError(`${system.name} games need ${system.package}: run the installer again (deploy/install.sh)`);
-    }
+    // Taken before the first await: a second request arriving meanwhile (a double press) is turned away, not started.
     this.starting = true;
     try {
+      const game = await this.opts.library.get(id);
+      if (!game) throw new GameNotFoundError('no such game (was it removed from the games folder?)');
+      const system = systemById(game.system)!;
+      const core = corePath(this.opts.paths.coreDir, system.core);
+      try {
+        await access(core);
+      } catch {
+        throw new CoreMissingError(`${system.name} games need ${system.package}: run the installer again (deploy/install.sh)`);
+      }
       await this.runner.reset(GAME_UNIT);
       const cfg = path.join(this.opts.stateDir, 'retroarch.cfg');
       await mkdir(this.opts.stateDir, { recursive: true });
@@ -176,7 +192,7 @@ export class GameLauncher {
         ['retroarch', `--config=${cfg}`, '-L', core, game.file],
         { memoryMaxMb: this.opts.memoryMaxMb ?? 400 },
       );
-      this.playing = { ...session, lastControllerAt: this.now() };
+      this.playing = { ...session, lastControllerAt: this.now(), lastInputAt: this.now() };
       this.ended = null;
       this.opts.log?.(`games: playing "${game.title}" (${system.name})`);
       this.schedule();
@@ -195,6 +211,8 @@ export class GameLauncher {
     } catch (err) {
       this.opts.log?.(`games: could not stop the game: ${(err as Error).message}`);
     }
+    // A fresh look at the unit, after any check that began before the stop (it may be the one that asked for it).
+    while (this.checking) await this.checking;
     await this.check();
   }
 
@@ -202,6 +220,7 @@ export class GameLauncher {
   close(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    this.opts.activity?.close();
   }
 
   private schedule(): void {
@@ -211,7 +230,12 @@ export class GameLauncher {
   }
 
   /** One check while playing: has it ended (and how), and is anyone still holding a controller? */
-  async check(): Promise<void> {
+  check(): Promise<void> {
+    this.checking ??= this.checkOnce().finally(() => (this.checking = null));
+    return this.checking;
+  }
+
+  private async checkOnce(): Promise<void> {
     const p = this.playing;
     if (!p) return;
     let state: UnitState;
@@ -227,18 +251,32 @@ export class GameLauncher {
       return;
     }
     const now = this.now();
-    if (await this.opts.controllerConnected()) p.lastControllerAt = now;
-    else if (!this.stopping && shouldEndForNoController(p.lastControllerAt, now)) {
-      this.opts.log?.(`games: no controller for a while, ending "${p.title}"`);
-      void this.stop('no-controller');
-      return;
+    const connected = await this.opts.controllerConnected().catch(() => true);
+    if (this.playing !== p) return;
+    if (connected) p.lastControllerAt = now;
+    if (this.opts.activity?.poll() !== false) p.lastInputAt = now;
+    if (!this.stopping) {
+      const reason: GameEndReason | null =
+        !connected && shouldEndForNoController(p.lastControllerAt, now)
+          ? 'no-controller'
+          : shouldEndForIdle(p.lastInputAt, now)
+            ? 'idle'
+            : null;
+      if (reason) {
+        this.opts.log?.(`games: ${reason === 'idle' ? 'nobody playing' : 'no controller'} for a while, ending "${p.title}"`);
+        this.schedule(); // looks again if the stop fails
+        void this.stop(reason);
+        return;
+      }
     }
     this.schedule();
   }
 
   private finish(p: Playing, reason: GameEndReason): void {
+    if (this.playing !== p) return;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    this.opts.activity?.close();
     this.playing = null;
     this.stopping = null;
     this.ended = { title: p.title, reason, at: new Date(this.now()).toISOString() };

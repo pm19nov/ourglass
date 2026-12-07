@@ -18,6 +18,7 @@ import { SystemMonitor } from './system.js';
 import { CecController } from './tv/cec.js';
 import { TvManager } from './tv/tv.js';
 import { fetchTodoLists, todoListsSchema } from './todoist.js';
+import { JoystickActivity } from './games/activity.js';
 import { GameLauncher } from './games/launcher.js';
 import { GameLibrary } from './games/library.js';
 import { controllerConnected, DEBIAN_RETROARCH, detectHdmiAudioDevice } from './games/retroarch.js';
@@ -222,6 +223,7 @@ function gamesMode() {
     paths: { ...DEBIAN_RETROARCH, savesDir: path.join(stateDir, 'saves'), statesDir: path.join(stateDir, 'states'), stateDir },
     audioDevice: async () => audioDevice ?? (await detectHdmiAudioDevice()),
     controllerConnected: () => controllerConnected(),
+    activity: new JoystickActivity(),
     stateDir,
     log,
   });

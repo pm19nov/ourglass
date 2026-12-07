@@ -1,19 +1,22 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import Fastify from 'fastify';
 import { loadConfig } from '../server/src/config.js';
+import { type InputActivity, JoystickActivity, jsEventsShowUse } from '../server/src/games/activity.js';
 import { registerGameRoutes } from '../server/src/games/routes.js';
 import { GAME_UNIT, GameBusyError, GameLauncher, type UnitRunner, type UnitState } from '../server/src/games/launcher.js';
 import { GameLibrary, gameId } from '../server/src/games/library.js';
 import { corePath, hasController, hdmiAudioDevice, retroarchConfig } from '../server/src/games/retroarch.js';
 import {
+  GAME_IDLE_MS,
   gamePackages,
   gameTitle,
   NO_CONTROLLER_GRACE_MS,
   shelfMove,
+  shouldEndForIdle,
   shouldEndForNoController,
   sortGames,
   SYSTEMS,
@@ -244,7 +247,7 @@ describe('the game launcher', () => {
   const snes = { ...game, id: 'bbbbbbbbbbbb', title: 'Mario', system: 'snes', file: '/games/Mario.sfc' };
   const library = { get: async (id: string) => [game, snes].find((g) => g.id === id) };
 
-  function make(opts: { pads?: () => boolean; now?: () => number } = {}) {
+  function make(opts: { pads?: () => boolean; now?: () => number; activity?: InputActivity; log?: (m: string) => void } = {}) {
     const systemd = fakeSystemd();
     const stateDir = mkdtempSync(path.join(dir, 'state-'));
     const launcher = new GameLauncher({
@@ -256,6 +259,8 @@ describe('the game launcher', () => {
       stateDir,
       pollMs: 60_000, // the tests call check() themselves
       ...(opts.now ? { now: opts.now } : {}),
+      ...(opts.activity ? { activity: opts.activity } : {}),
+      ...(opts.log ? { log: opts.log } : {}),
     });
     return { launcher, systemd, stateDir };
   }
@@ -351,6 +356,115 @@ describe('the game launcher', () => {
   it('ends for no controller only after the grace period', () => {
     expect(shouldEndForNoController(0, NO_CONTROLLER_GRACE_MS - 1)).toBe(false);
     expect(shouldEndForNoController(0, NO_CONTROLLER_GRACE_MS)).toBe(true);
+    expect(shouldEndForIdle(0, GAME_IDLE_MS - 1)).toBe(false);
+    expect(shouldEndForIdle(0, GAME_IDLE_MS)).toBe(true);
+  });
+
+  it('ends a game nobody has played for a while, though the controller is still on (PlayStation)', async () => {
+    let now = 0;
+    let used: boolean | null = false;
+    let closed = 0;
+    const activity: InputActivity = { poll: () => used, close: () => void closed++ };
+    const { launcher } = make({ now: () => now, activity });
+    await launcher.play(game.id);
+    now = GAME_IDLE_MS / 2;
+    used = true; // a press halfway: the clock starts again from here
+    await launcher.check();
+    used = false;
+    now = GAME_IDLE_MS + 1000;
+    await launcher.check();
+    expect(launcher.busy()).toBe(true);
+    now = GAME_IDLE_MS * 1.5 + 1000;
+    await launcher.check();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(launcher.status()).toMatchObject({ playing: null, ended: { reason: 'idle' } });
+    expect(closed).toBeGreaterThan(0); // no device stays open between games
+  });
+
+  it('never ends a game as idle when it cannot tell (no readable pad)', async () => {
+    let now = 0;
+    const { launcher } = make({ now: () => now, activity: { poll: () => null, close: () => {} } });
+    await launcher.play(game.id);
+    now = GAME_IDLE_MS * 3;
+    await launcher.check();
+    expect(launcher.busy()).toBe(true);
+    launcher.close();
+  });
+
+  it('starts one game from a double press, never two', async () => {
+    const { launcher, systemd } = make();
+    const results = await Promise.allSettled([launcher.play(game.id), launcher.play(game.id)]);
+    expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(results.find((r) => r.status === 'rejected')).toMatchObject({ reason: expect.any(GameBusyError) });
+    expect(systemd.calls.filter((c) => c.startsWith('start'))).toHaveLength(1);
+    launcher.close();
+  });
+
+  it('ends a game once, however many checks look at the same moment', async () => {
+    const logs: string[] = [];
+    const { launcher, systemd } = make({ log: (m) => logs.push(m) });
+    await launcher.play(game.id);
+    systemd.set('stopped');
+    await Promise.all([launcher.check(), launcher.check(), launcher.stop('stopped')]);
+    expect(logs.filter((m) => m.includes('ended'))).toHaveLength(1);
+    expect(launcher.busy()).toBe(false);
+  });
+});
+
+describe('controller activity (joystick devices)', () => {
+  /** One struct js_event: u32 time, s16 value, u8 type, u8 number. */
+  const ev = (type: number, value: number, number = 0) => {
+    const b = Buffer.alloc(8);
+    b.writeUInt32LE(1234, 0);
+    b.writeInt16LE(value, 4);
+    b.writeUInt8(type, 6);
+    b.writeUInt8(number, 7);
+    return b;
+  };
+  const BUTTON = 0x01;
+  const AXIS = 0x02;
+  const INIT = 0x80;
+
+  it('counts a press or a real push, not the opening snapshot, a release or a resting stick', () => {
+    const has = (...events: Buffer[]) => {
+      const b = Buffer.concat(events);
+      return jsEventsShowUse(b, b.length);
+    };
+    expect(has(ev(BUTTON | INIT, 0), ev(AXIS | INIT, -32767, 2), ev(BUTTON | INIT, 1, 3))).toBe(false);
+    expect(has(ev(BUTTON, 0))).toBe(false);
+    expect(has(ev(AXIS, 3000))).toBe(false);
+    expect(has(ev(AXIS, -32767, 7))).toBe(true); // D-pad (a hat)
+    expect(has(ev(BUTTON, 1, 9))).toBe(true);
+    expect(jsEventsShowUse(Buffer.concat([ev(AXIS, 0), ev(BUTTON, 1)]), 12)).toBe(false); // half an event is ignored
+  });
+
+  it('reads every pad since the last look, leaves out motion sensors, and notices a pad going', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'ourglass-js-'));
+    const dev = path.join(dir, 'dev');
+    const sys = path.join(dir, 'sys');
+    mkdirSync(dev);
+    for (const [js, name] of [
+      ['js0', 'Wireless Controller'],
+      ['js1', 'Wireless Controller Motion Sensors'],
+    ]) {
+      mkdirSync(path.join(sys, js!, 'device'), { recursive: true });
+      writeFileSync(path.join(sys, js!, 'device', 'name'), `${name}\n`);
+    }
+    const activity = new JoystickActivity(dev, sys);
+    expect(activity.poll()).toBeNull(); // no pad at all
+
+    writeFileSync(path.join(dev, 'js0'), Buffer.concat([ev(BUTTON | INIT, 0), ev(AXIS | INIT, 0)]));
+    writeFileSync(path.join(dev, 'js1'), ev(AXIS, 20000));
+    expect(activity.poll()).toBe(false);
+    appendFileSync(path.join(dev, 'js1'), ev(AXIS, -20000)); // the sensors move: still nobody playing
+    expect(activity.poll()).toBe(false);
+    appendFileSync(path.join(dev, 'js0'), Buffer.concat([ev(BUTTON, 1, 0), ev(BUTTON, 0, 0)]));
+    expect(activity.poll()).toBe(true);
+    expect(activity.poll()).toBe(false); // read once only
+
+    rmSync(path.join(dev, 'js0'));
+    expect(activity.poll()).toBeNull();
+    activity.close();
   });
 });
 

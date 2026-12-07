@@ -5,9 +5,10 @@
  * Browsers have no "button pressed" event for pads, only a snapshot to read, so this reads it on a timer, but only
  * while a pad is connected: quickly (20×/s) for a while after it was used, slowly (4×/s) once it sits idle, and not
  * at all once it disconnects (an Xbox controller switches itself off after 15 idle minutes) or while a game has the
- * controller (Games mode). Each read is a few microseconds and never draws anything.
+ * controller (Games mode). Each read is a few microseconds and never draws anything. Every connected pad counts
+ * (mergePads), so a second controller never gets in the way.
  */
-import { PAD_IDLE, type PadState, padActive, padStep } from '../../shared/gamepad.js';
+import { mergePads, PAD_IDLE, type PadReading, type PadState, padActive, padStep } from '../../shared/gamepad.js';
 
 const FAST_MS = 50;
 const SLOW_MS = 250;
@@ -28,11 +29,13 @@ export function watchGamepads(): GamepadWatch {
   let seed = false;
   const supported = typeof navigator.getGamepads === 'function';
 
-  const firstPad = (): Gamepad | null => {
+  const readPads = (): PadReading[] => {
     try {
-      return [...navigator.getGamepads()].find((p): p is Gamepad => p !== null && p.connected) ?? null;
+      return [...navigator.getGamepads()]
+        .filter((p): p is Gamepad => p !== null && p.connected)
+        .map((p) => ({ mapping: p.mapping, pressed: p.buttons.map((b) => b.pressed), axes: p.axes }));
     } catch {
-      return null; // a permissions policy can forbid gamepads
+      return []; // a permissions policy can forbid gamepads
     }
   };
 
@@ -44,14 +47,14 @@ export function watchGamepads(): GamepadWatch {
 
   const read = () => {
     timer = undefined;
-    const pad = suspended ? null : firstPad();
-    if (!pad) {
+    const pads = suspended ? [] : readPads();
+    if (pads.length === 0) {
       state = PAD_IDLE;
       return; // stop: gamepadconnected (or the end of the game) starts it again
     }
     const now = performance.now();
     if (!document.hidden) {
-      const step = padStep(state, { pressed: pad.buttons.map((b) => b.pressed), axes: pad.axes }, now);
+      const step = padStep(state, mergePads(pads), now);
       // Seeding: remember what is held, with a direction's repeat far off, and press nothing.
       state = seed ? { ...step.state, repeatAt: step.state.held ? Number.POSITIVE_INFINITY : 0 } : step.state;
       if (step.keys.length || padActive(state)) lastUsed = now;
