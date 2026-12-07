@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  GAMES_KEY,
   PAD_IDLE,
   type PadSnapshot,
   type PadState,
@@ -12,7 +13,7 @@ import {
 
 /** A pad with the given standard-layout buttons down and the left stick at (x, y). */
 function pad(buttons: number[] = [], x = 0, y = 0): PadSnapshot {
-  const pressed = Array.from({ length: 17 }, (_, i) => buttons.includes(i));
+  const pressed = Array.from({ length: 18 }, (_, i) => buttons.includes(i));
   return { pressed, axes: [x, y, 0, 0] };
 }
 

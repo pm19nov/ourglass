@@ -1,0 +1,426 @@
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import sharp from 'sharp';
+import { describe, expect, it } from 'vitest';
+import Fastify from 'fastify';
+import { loadConfig } from '../server/src/config.js';
+import { registerGameRoutes } from '../server/src/games/routes.js';
+import { GAME_UNIT, GameBusyError, GameLauncher, type UnitRunner, type UnitState } from '../server/src/games/launcher.js';
+import { GameLibrary, gameId } from '../server/src/games/library.js';
+import { corePath, hasController, hdmiAudioDevice, retroarchConfig } from '../server/src/games/retroarch.js';
+import {
+  gamePackages,
+  gameTitle,
+  NO_CONTROLLER_GRACE_MS,
+  shelfMove,
+  shouldEndForNoController,
+  sortGames,
+  SYSTEMS,
+  systemFor,
+} from '../shared/games.js';
+
+describe('consoles', () => {
+  it('know a game by its extension', () => {
+    expect(systemFor('Super Mario Bros 3.nes')?.id).toBe('nes');
+    expect(systemFor('Super Mario World (USA).SFC')?.id).toBe('snes');
+    expect(systemFor('Aladdin.md')?.id).toBe('genesis');
+    expect(systemFor('Pokemon.gbc')?.id).toBe('gba');
+    expect(systemFor('notes.txt')).toBeNull();
+    expect(systemFor('.hidden.nes')).toBeNull();
+    expect(systemFor('noextension')).toBeNull();
+  });
+
+  it('let a folder named after a console decide, which makes zips playable', () => {
+    expect(systemFor('snes/Mario World.zip')?.id).toBe('snes');
+    expect(systemFor('Mega Drive/Aladdin.bin')?.id).toBe('genesis');
+    expect(systemFor('Super_Nintendo/Kirby.sfc')?.id).toBe('snes');
+    expect(systemFor('nes/sub/Contra.nes')?.id).toBe('nes');
+    // A cover or an NES game in the SNES folder isn't an SNES game.
+    expect(systemFor('snes/Mario World.png')).toBeNull();
+    expect(systemFor('snes/Contra.nes')).toBeNull();
+    // A zip anywhere else could be anything.
+    expect(systemFor('Mario World.zip')).toBeNull();
+  });
+
+  it('have unique extensions, so a file is never two consoles', () => {
+    const all = SYSTEMS.flatMap((s) => s.extensions);
+    expect(new Set(all).size).toBe(all.length);
+  });
+
+  it('list the packages the installer needs, once each', () => {
+    expect(gamePackages()).toEqual(['libretro-nestopia', 'libretro-snes9x', 'libretro-genesisplusgx', 'libretro-mgba']);
+  });
+});
+
+describe('game titles', () => {
+  it('drop region and dump tags and tidy file names', () => {
+    expect(gameTitle('Super Mario World (USA) [!].sfc')).toBe('Super Mario World');
+    expect(gameTitle('prince_of_persia.nes')).toBe('Prince Of Persia');
+    expect(gameTitle('Legend of Zelda, The - A Link to the Past (USA).sfc')).toBe('Legend of Zelda, The - A Link to the Past');
+    expect(gameTitle('Aladdin, The (Europe).md')).toBe('The Aladdin');
+    expect(gameTitle('CONTRA.NES')).toBe('Contra');
+    expect(gameTitle('Street Fighter II Turbo (USA) (Rev 1).sfc')).toBe('Street Fighter II Turbo');
+    expect(gameTitle('(USA).nes')).toBe('(USA)');
+  });
+
+  it('sort by title, ignoring "The"', () => {
+    const shelf = sortGames([
+      { title: 'Zelda', systemName: 'SNES' },
+      { title: 'The Aladdin', systemName: 'Mega Drive' },
+      { title: 'Contra', systemName: 'NES' },
+    ]);
+    expect(shelf.map((g) => g.title)).toEqual(['The Aladdin', 'Contra', 'Zelda']);
+  });
+});
+
+describe('moving on the shelf', () => {
+  // 12 games in rows of 5: 0-4, 5-9, 10-11
+  it('steps left and right, stopping at the ends', () => {
+    expect(shelfMove(0, 12, 5, 'left')).toBe(0);
+    expect(shelfMove(4, 12, 5, 'right')).toBe(5);
+    expect(shelfMove(11, 12, 5, 'right')).toBe(11);
+  });
+
+  it('keeps the column going up and down, landing on the last game in a short last row', () => {
+    expect(shelfMove(7, 12, 5, 'up')).toBe(2);
+    expect(shelfMove(2, 12, 5, 'up')).toBe(2);
+    expect(shelfMove(6, 12, 5, 'down')).toBe(11);
+    expect(shelfMove(1, 12, 5, 'down')).toBe(6);
+    expect(shelfMove(11, 12, 5, 'down')).toBe(11);
+  });
+
+  it('copes with an empty shelf and an index out of range', () => {
+    expect(shelfMove(0, 0, 5, 'right')).toBe(0);
+    expect(shelfMove(40, 12, 5, 'left')).toBe(10);
+  });
+});
+
+describe('RetroArch', () => {
+  const paths = { coreDir: '/cores', infoDir: '/info', savesDir: '/d/saves', statesDir: '/d/states', stateDir: '/d' };
+  const cfg = retroarchConfig({ paths, audioDevice: 'hdmi:CARD=vc4hdmi0,DEV=0' });
+  const value = (key: string) => new RegExp(`^${key} = "([^"]*)"$`, 'm').exec(cfg)?.[1];
+
+  it('finds cores and their info, or it refuses to save states', () => {
+    expect(value('libretro_directory')).toBe('/cores');
+    expect(value('libretro_info_path')).toBe('/info');
+    expect(corePath('/cores', 'snes9x')).toBe('/cores/snes9x_libretro.so');
+  });
+
+  it('saves a resume point when the game ends and loads it next time', () => {
+    expect(value('savestate_auto_save')).toBe('true');
+    expect(value('savestate_auto_load')).toBe('true');
+    expect(value('savestate_directory')).toBe('/d/states');
+    expect(value('sort_savestates_by_content_enable')).toBe('false');
+  });
+
+  it('quits when the game is closed, so Ourglass comes back', () => {
+    expect(value('quit_on_close_content')).toBe('1');
+    expect(value('config_save_on_exit')).toBe('false');
+  });
+
+  it('plays sound on the TV over HDMI, without PipeWire', () => {
+    expect(value('audio_driver')).toBe('alsa');
+    expect(value('audio_device')).toBe('hdmi:CARD=vc4hdmi0,DEV=0');
+  });
+
+  it('maps every pad the same way (SDL), with A confirming and the Xbox / PS button for the menu', () => {
+    expect(value('input_joypad_driver')).toBe('sdl2');
+    expect(value('input_autodetect_enable')).toBe('false');
+    expect(value('input_player1_b_btn')).toBe('0'); // the bottom button is the RetroPad's B, like a SNES pad
+    expect(value('input_player1_a_btn')).toBe('1');
+    expect(value('input_player2_up_btn')).toBe('11');
+    expect(value('input_player1_analog_dpad_mode')).toBe('1'); // the left stick works as the D-pad
+    expect(value('input_menu_toggle_btn')).toBe('5');
+    expect(value('menu_swap_ok_cancel_buttons')).toBe('true');
+    expect(value('input_enable_hotkey_btn')).toBe('4');
+    expect(value('input_exit_emulator_btn')).toBe('6');
+  });
+
+  it('opens nothing to the network', () => {
+    expect(value('network_cmd_enable')).toBe('false');
+    expect(value('stdin_cmd_enable')).toBe('false');
+  });
+
+  it('picks the HDMI port the TV is on for sound', () => {
+    expect(hdmiAudioDevice({ 'card1-HDMI-A-1': 'connected\n', 'card1-HDMI-A-2': 'disconnected\n' })).toBe('hdmi:CARD=vc4hdmi0,DEV=0');
+    expect(hdmiAudioDevice({ 'card1-HDMI-A-1': 'disconnected\n', 'card1-HDMI-A-2': 'connected\n' })).toBe('hdmi:CARD=vc4hdmi1,DEV=0');
+    expect(hdmiAudioDevice({})).toBe('hdmi:CARD=vc4hdmi0,DEV=0');
+  });
+
+  it('sees a controller only by its joystick handler (not a touchpad or motion sensor)', () => {
+    const pad = 'N: Name="Xbox Wireless Controller"\nH: Handlers=kbd event4 js0 \n';
+    const touchpad = 'N: Name="Wireless Controller Touchpad"\nH: Handlers=mouse1 event6 \n';
+    expect(hasController(pad + '\n' + touchpad)).toBe(true);
+    expect(hasController(touchpad)).toBe(false);
+    expect(hasController('')).toBe(false);
+  });
+});
+
+describe('the game library', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'ourglass-games-'));
+  const cacheDir = mkdtempSync(path.join(tmpdir(), 'ourglass-covers-'));
+  mkdirSync(path.join(dir, 'snes', 'covers'), { recursive: true });
+  mkdirSync(path.join(dir, '.trash'), { recursive: true });
+  writeFileSync(path.join(dir, 'Contra (USA).nes'), 'x'.repeat(1024));
+  writeFileSync(path.join(dir, 'snes', 'Super Mario World (USA).sfc'), 'x'.repeat(1024));
+  writeFileSync(path.join(dir, 'snes', 'Super Mario World (USA).txt'), 'manual');
+  writeFileSync(path.join(dir, 'empty.nes'), '');
+  writeFileSync(path.join(dir, '.trash', 'Old.nes'), 'x');
+  let now = 0;
+  const library = new GameLibrary({ dir, cacheDir, minScanGapMs: 1000, now: () => now });
+
+  it('finds the games, skipping empty, hidden and unknown files', async () => {
+    const games = await library.list();
+    expect(games.map((g) => [g.title, g.system, g.cover])).toEqual([
+      ['Contra', 'nes', false],
+      ['Super Mario World', 'snes', false],
+    ]);
+    expect(games[1]!.id).toBe(gameId('snes/Super Mario World (USA).sfc'));
+  });
+
+  it('notices a new game and a cover in a covers folder (after the scan gap)', async () => {
+    await sharp({ create: { width: 600, height: 800, channels: 3, background: '#c33' } })
+      .png()
+      .toFile(path.join(dir, 'snes', 'covers', 'Super Mario World (USA).png'));
+    writeFileSync(path.join(dir, 'Aladdin.md'), 'x'.repeat(1024));
+    expect((await library.list()).length).toBe(2); // too soon to look again
+    now += 2000;
+    const games = await library.list();
+    expect(games.map((g) => g.title)).toEqual(['Aladdin', 'Contra', 'Super Mario World']);
+    const mario = games[2]!;
+    expect(mario.cover).toBe(true);
+    const cover = await library.cover(mario);
+    expect(cover).not.toBeNull();
+    const meta = await sharp(readFileSync(cover!)).metadata();
+    expect([meta.format, meta.width, meta.height]).toEqual(['jpeg', 360, 480]);
+    expect(await library.cover(mario)).toBe(cover); // made once
+  });
+
+  it('is an empty shelf when the folder is missing', async () => {
+    const missing = new GameLibrary({ dir: path.join(dir, 'nope'), cacheDir });
+    expect(await missing.list()).toEqual([]);
+  });
+});
+
+/** systemd for the launcher's tests: one unit, started, stopped, or failed. */
+function fakeSystemd() {
+  const calls: string[] = [];
+  let state: UnitState = 'stopped';
+  const runner: UnitRunner = {
+    async start(unit, _description, command, limits) {
+      calls.push(`start ${unit} ${limits.memoryMaxMb} ${command.join(' ')}`);
+      state = 'running';
+    },
+    async state() {
+      return state;
+    },
+    async stop(unit) {
+      calls.push(`stop ${unit}`);
+      state = 'stopped';
+    },
+    async reset() {
+      calls.push('reset');
+      if (state === 'failed') state = 'stopped';
+    },
+  };
+  return { runner, calls, set: (s: UnitState) => (state = s) };
+}
+
+describe('the game launcher', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'ourglass-launch-'));
+  const coreDir = path.join(dir, 'cores');
+  mkdirSync(coreDir);
+  writeFileSync(path.join(coreDir, 'nestopia_libretro.so'), '');
+  const game = {
+    id: 'aaaaaaaaaaaa',
+    title: 'Contra',
+    system: 'nes',
+    systemName: 'NES',
+    cover: false,
+    file: '/games/Contra.nes',
+    coverFile: null,
+  };
+  const snes = { ...game, id: 'bbbbbbbbbbbb', title: 'Mario', system: 'snes', file: '/games/Mario.sfc' };
+  const library = { get: async (id: string) => [game, snes].find((g) => g.id === id) };
+
+  function make(opts: { pads?: () => boolean; now?: () => number } = {}) {
+    const systemd = fakeSystemd();
+    const stateDir = mkdtempSync(path.join(dir, 'state-'));
+    const launcher = new GameLauncher({
+      library,
+      runner: systemd.runner,
+      paths: { coreDir, infoDir: '/info', savesDir: path.join(stateDir, 'saves'), statesDir: path.join(stateDir, 'states'), stateDir },
+      audioDevice: async () => 'hdmi:CARD=vc4hdmi0,DEV=0',
+      controllerConnected: async () => opts.pads?.() ?? true,
+      stateDir,
+      pollMs: 60_000, // the tests call check() themselves
+      ...(opts.now ? { now: opts.now } : {}),
+    });
+    return { launcher, systemd, stateDir };
+  }
+
+  it('starts the game as its own unit with a memory ceiling, and writes RetroArch settings', async () => {
+    const { launcher, systemd, stateDir } = make();
+    const session = await launcher.play(game.id);
+    expect(session.title).toBe('Contra');
+    expect(systemd.calls.at(-1)).toBe(
+      `start ${GAME_UNIT} 400 retroarch --config=${stateDir}/retroarch.cfg -L ${coreDir}/nestopia_libretro.so /games/Contra.nes`,
+    );
+    expect(readFileSync(path.join(stateDir, 'retroarch.cfg'), 'utf8')).toContain(`libretro_directory = "${coreDir}"`);
+    expect(launcher.busy()).toBe(true);
+    expect(launcher.status().playing?.title).toBe('Contra');
+    await expect(launcher.play(game.id)).rejects.toBeInstanceOf(GameBusyError);
+    launcher.close();
+  });
+
+  it('refuses a game whose console is not installed, with what to install', async () => {
+    const { launcher } = make();
+    await expect(launcher.play(snes.id)).rejects.toThrow(/libretro-snes9x/);
+    expect(launcher.busy()).toBe(false);
+  });
+
+  it('notices the game quit from its own menu, and that a crash is a crash', async () => {
+    const { launcher, systemd } = make();
+    await launcher.play(game.id);
+    systemd.set('stopped');
+    await launcher.check();
+    expect(launcher.status()).toMatchObject({ playing: null, ended: { title: 'Contra', reason: 'quit' } });
+
+    await launcher.play(game.id);
+    systemd.set('failed');
+    await launcher.check();
+    expect(launcher.status().ended?.reason).toBe('crashed');
+    expect(systemd.calls.at(-1)).toBe('reset'); // so the next game can use the unit name again
+  });
+
+  it('stops a game when asked (its resume point is written by RetroArch on the way out)', async () => {
+    const { launcher, systemd } = make();
+    await launcher.play(game.id);
+    await launcher.stop();
+    expect(systemd.calls).toContain(`stop ${GAME_UNIT}`);
+    expect(launcher.status()).toMatchObject({ playing: null, ended: { reason: 'stopped' } });
+    await launcher.stop(); // nothing playing: nothing happens
+  });
+
+  it('ends a game nobody is holding a controller for, after the grace period', async () => {
+    let now = 0;
+    let pads = true;
+    const { launcher } = make({ now: () => now, pads: () => pads });
+    await launcher.play(game.id);
+    pads = false;
+    now = NO_CONTROLLER_GRACE_MS - 1000;
+    await launcher.check();
+    expect(launcher.busy()).toBe(true);
+    now = NO_CONTROLLER_GRACE_MS + 1000;
+    await launcher.check();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(launcher.status()).toMatchObject({ playing: null, ended: { reason: 'no-controller' } });
+  });
+
+  it('picks up a game still running after a server restart, and forgets one that ended meanwhile', async () => {
+    const first = make();
+    await first.launcher.play(game.id);
+    first.launcher.close();
+    const again = new GameLauncher({
+      library,
+      runner: first.systemd.runner,
+      paths: { coreDir, infoDir: '/info', savesDir: '/s', statesDir: '/s', stateDir: first.stateDir },
+      audioDevice: async () => 'x',
+      controllerConnected: async () => true,
+      stateDir: first.stateDir,
+      pollMs: 60_000,
+    });
+    await again.recover();
+    expect(again.status().playing?.title).toBe('Contra');
+    again.close();
+
+    first.systemd.set('stopped');
+    const later = new GameLauncher({
+      ...{ library },
+      runner: first.systemd.runner,
+      paths: { coreDir, infoDir: '', savesDir: '', statesDir: '', stateDir: first.stateDir },
+      audioDevice: async () => 'x',
+      controllerConnected: async () => true,
+      stateDir: first.stateDir,
+    });
+    await later.recover();
+    expect(later.busy()).toBe(false);
+  });
+
+  it('ends for no controller only after the grace period', () => {
+    expect(shouldEndForNoController(0, NO_CONTROLLER_GRACE_MS - 1)).toBe(false);
+    expect(shouldEndForNoController(0, NO_CONTROLLER_GRACE_MS)).toBe(true);
+  });
+});
+
+describe('Games settings', () => {
+  const base = { LATITUDE: '1', LONGITUDE: '1', DATA_DIR: '/data' };
+  it('are off by default, with the games folder in the data folder', () => {
+    const c = loadConfig(base).games;
+    expect(c).toMatchObject({ enabled: false, dir: '/data/games', stateDir: '/data/games-state', audioDevice: null });
+  });
+
+  it('turn on, take a folder and an ALSA device, and refuse anything else as a device', () => {
+    const c = loadConfig({ ...base, GAMES: 'on', GAMES_DIR: '/media/usb/games', GAMES_AUDIO_DEVICE: 'hdmi:CARD=vc4hdmi1,DEV=0' }).games;
+    expect(c).toMatchObject({ enabled: true, dir: '/media/usb/games', audioDevice: 'hdmi:CARD=vc4hdmi1,DEV=0' });
+    expect(() => loadConfig({ ...base, GAMES_AUDIO_DEVICE: 'hw:0; rm -rf /' })).toThrow(/ALSA device/);
+    expect(() => loadConfig({ ...base, GAMES: 'maybe' })).toThrow(/GAMES must be one of/);
+  });
+});
+
+describe('the games API', () => {
+  async function api() {
+    const dir = mkdtempSync(path.join(tmpdir(), 'ourglass-api-'));
+    writeFileSync(path.join(dir, 'Contra.nes'), 'x'.repeat(100));
+    const coreDir = path.join(dir, 'cores');
+    mkdirSync(coreDir);
+    writeFileSync(path.join(coreDir, 'nestopia_libretro.so'), '');
+    const library = new GameLibrary({ dir, cacheDir: path.join(dir, 'covers') });
+    const systemd = fakeSystemd();
+    const launcher = new GameLauncher({
+      library,
+      runner: systemd.runner,
+      paths: { coreDir, infoDir: '/i', savesDir: path.join(dir, 's'), statesDir: path.join(dir, 't'), stateDir: dir },
+      audioDevice: async () => 'x',
+      controllerConnected: async () => true,
+      stateDir: dir,
+      pollMs: 60_000,
+    });
+    const app = Fastify();
+    registerGameRoutes(app, library, launcher);
+    return { app, launcher, systemd, id: gameId('Contra.nes') };
+  }
+
+  it('lists the shelf and what is playing', async () => {
+    const { app, id } = await api();
+    const state = (await app.inject('/api/games')).json();
+    expect(state).toEqual({
+      enabled: true,
+      games: [{ id, title: 'Contra', system: 'nes', systemName: 'NES', cover: false }],
+      playing: null,
+      ended: null,
+    });
+    expect(JSON.stringify(state)).not.toContain('/'); // no paths leave the server
+  });
+
+  it('starts and stops games only from the display itself', async () => {
+    const { app, launcher, id } = await api();
+    const play = (remoteAddress: string) => app.inject({ method: 'POST', url: `/api/games/${id}/play`, remoteAddress });
+    expect((await play('192.168.1.9')).statusCode).toBe(403);
+    expect(launcher.busy()).toBe(false);
+    expect((await play('127.0.0.1')).json()).toMatchObject({ id, title: 'Contra' });
+    expect((await play('127.0.0.1')).statusCode).toBe(409);
+    expect((await app.inject({ method: 'POST', url: '/api/games/stop', remoteAddress: '192.168.1.9' })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'POST', url: '/api/games/stop', remoteAddress: '127.0.0.1' })).statusCode).toBe(204);
+    expect(launcher.busy()).toBe(false);
+    launcher.close();
+  });
+
+  it('turns away unknown ids and missing covers', async () => {
+    const { app, id } = await api();
+    expect((await app.inject({ method: 'POST', url: '/api/games/../../etc/play' })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'POST', url: '/api/games/abcdefabcdef/play' })).statusCode).toBe(404);
+    expect((await app.inject(`/api/games/${id}/cover.jpg`)).statusCode).toBe(404);
+  });
+});

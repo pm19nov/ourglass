@@ -48,6 +48,7 @@ const config: DisplayConfig = {
     { label: 'Tokyo', timeZone: 'Asia/Tokyo' },
   ],
   night: { from: 22 * 60, to: 5 * 60 },
+  games: false,
   serverVersion: 'demo',
 };
 

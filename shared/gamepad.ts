@@ -1,7 +1,8 @@
 /**
  * A game controller (an Xbox controller over Bluetooth, or any pad Chromium reads) as a TV remote: the D-pad or the
  * left stick are the arrows, A is OK and B is Back. Each reading of the pad becomes the same key names a keyboard or
- * the TV remote sends, so everything that listens for keys works unchanged.
+ * the TV remote sends, so everything that listens for keys works unchanged. The Xbox / PS button sends GAMES_KEY.
+ * Chromium gives Xbox, PlayStation 4 and PlayStation 5 pads the same "standard" layout, so this fits all of them.
  *
  * Pure: the page (web/src/gamepad.ts) reads the pad and hands each snapshot to `padStep`.
  */
@@ -18,12 +19,16 @@ export interface PadState {
   /** The direction being held, and when its next repeat is due. */
   held: PadDirection | null;
   repeatAt: number;
-  /** A (OK) and B (Back) as they were last time: they fire once per press, never repeat. */
+  /** A (OK), B (Back) and the Xbox / PS button as they were last time: they fire once per press, never repeat. */
   ok: boolean;
   back: boolean;
+  guide: boolean;
 }
 
-export const PAD_IDLE: PadState = { held: null, repeatAt: 0, ok: false, back: false };
+export const PAD_IDLE: PadState = { held: null, repeatAt: 0, ok: false, back: false, guide: false };
+
+/** The key the Xbox / PS button sends: it opens and closes the games shelf (Games mode). */
+export const GAMES_KEY = 'GamesMenu';
 
 /** Held directions repeat like a keyboard: after a pause, then steadily (scrolling a card, crossing a month). */
 export const REPEAT_DELAY_MS = 450;
@@ -35,6 +40,7 @@ export const STICK_OFF = 0.35;
 // The W3C "standard" layout, which Chromium gives Xbox controllers: https://w3c.github.io/gamepad/#remapping
 const A = 0;
 const B = 1;
+const GUIDE = 16;
 const DPAD: ReadonlyArray<[number, PadDirection]> = [
   [12, 'ArrowUp'],
   [13, 'ArrowDown'],
@@ -61,8 +67,10 @@ export function padStep(state: PadState, pad: PadSnapshot, now: number): { state
   const keys: string[] = [];
   const ok = pad.pressed[A] === true;
   const back = pad.pressed[B] === true;
+  const guide = pad.pressed[GUIDE] === true;
   if (ok && !state.ok) keys.push('Enter');
   if (back && !state.back) keys.push('Escape');
+  if (guide && !state.guide) keys.push(GAMES_KEY);
 
   const dir = padDirection(pad, state.held);
   let repeatAt = state.repeatAt;
@@ -74,10 +82,10 @@ export function padStep(state: PadState, pad: PadSnapshot, now: number): { state
     // Catch up from now, not from when it was due: a slow reading must not fire a burst.
     repeatAt = now + REPEAT_EVERY_MS;
   }
-  return { state: { held: dir, repeatAt, ok, back }, keys };
+  return { state: { held: dir, repeatAt, ok, back, guide }, keys };
 }
 
 /** Whether anything on the pad is in use: the page reads it quickly while it is, slowly when it isn't. */
 export function padActive(state: PadState): boolean {
-  return state.held !== null || state.ok || state.back;
+  return state.held !== null || state.ok || state.back || state.guide;
 }

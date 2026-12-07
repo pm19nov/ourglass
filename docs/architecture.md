@@ -36,6 +36,7 @@ Ourglass is a small Node server and a framework-free web page, both written in T
 | `web/src/detail.ts` | The full-screen cards the remote opens: weather, an event, a day, a list, the device. |
 | `shared/select.ts` | The remote's pure logic: key map, focus keys and the spatial move to the nearest item. |
 | `shared/gamepad.ts`, `web/src/gamepad.ts` | A game controller as the remote: D-pad/stick, A and B become the same key events (with repeat), read only while a pad is connected. |
+| `shared/games.ts`, `server/src/games/`, `web/src/games.ts` | Games mode ([games.md](games.md)): the consoles, the library and covers, RetroArch's configuration, the launcher (each game its own systemd unit), the API and the shelf. |
 | `web/src/demo.ts` | The live demo's built-in data (`npm run build:demo`, published to GitHub Pages by `.github/workflows/pages.yml`). |
 | `web/src/fader.ts` | The photo crossfade, and whether a photo fills the screen or is shown whole. |
 | `deploy/` | systemd user units (templates), the kiosk launcher (`kiosk.sh`, Chromium's flags), `lean-session.sh` (which desktop programs run around the kiosk), `install.sh`, `uninstall.sh`, and `activate.sh` (switch to a release with a health check and automatic rollback; the decision logic is `server/src/release.ts`). |
@@ -78,6 +79,7 @@ All endpoints are `GET`, return JSON and send `Cache-Control: no-store`, except 
 | `/photos/<id>.jpg`, `/photos/<id>.blur.jpg` | The processed images (immutable, cached 7 days). Nothing else in the data folder is served. |
 | `/api/system` | `SystemStats`: CPU %, memory, SoC °C, Pi power flags, load, uptime. |
 | `/api/setup`, `/api/setup/qr.svg` | Whether phone setup is active, and its QR code (the display shows it). `POST /api/setup/start` opens it again (⚙ on the device card, or `npm run setup`) and `POST /api/setup/stop` closes a session opened that way (Back); both only from this device. |
+| `/api/games`, `/api/games/<id>/cover.jpg` | Games mode only: the shelf and what is playing, and each game's resized cover. `POST /api/games/<id>/play` and `POST /api/games/stop` start and end a game, only from this device. |
 | `/api/health` | Every source's `fetchedAt`, `stale` and `lastError`; the display's last heartbeat; the device stats; server memory and uptime. |
 | `POST /api/heartbeat` | Sent by the display every 30 s, but only while renders are succeeding. Body: `{view, heapMb, uptimeSeconds}`, at most 1 KB. |
 

@@ -1,0 +1,7 @@
+# Ourglass: game controllers on a wall display (installed by deploy/install.sh as
+# /etc/udev/rules.d/70-ourglass-controllers.rules).
+#
+# A PlayStation 4 or 5 controller's touchpad is also a mouse ("Wireless Controller Touchpad", "DualSense Wireless
+# Controller Touchpad"). On the kiosk a thumb on it would move a pointer and click things, so the desktop (libinput)
+# ignores it. The buttons and sticks are a separate device and still work, in the browser and in games.
+ACTION=="add|change", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="*Wireless Controller Touchpad", ENV{LIBINPUT_IGNORE_DEVICE}="1"

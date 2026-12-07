@@ -185,6 +185,17 @@ is empty. It is read-only: tick items off in the Todoist app and they leave the 
 
 Subtasks are left out, and so are checked items. Up to three lists fit side by side.
 
+## Games mode
+
+Retro games on the TV with an Xbox or PlayStation controller: the controller's Xbox / PS button opens the games shelf.
+Off by default. Setup, adding games and pairing controllers: [games.md](games.md).
+
+| Setting | Default | |
+|---|---|---|
+| `GAMES` | `off` | `on` shows the games shelf, and makes the installer add RetroArch and the consoles' emulators (about 0.5 GB on disk; nothing in memory until a game runs). |
+| `GAMES_DIR` | `<DATA_DIR>/games` | Where the game files are (sub-folders are fine). |
+| `GAMES_AUDIO_DEVICE` | *(the TV's HDMI port)* | The ALSA device for game sound, e.g. `hdmi:CARD=vc4hdmi1,DEV=0`. Only needed if sound goes to the wrong place. |
+
 ## Screens
 
 | Setting | Default | |

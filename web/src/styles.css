@@ -1680,3 +1680,149 @@ body.demo {
   font-size: 24px;
   opacity: 0.6;
 }
+
+/*
+ * ---------- Games mode: the shelf (web/src/games.ts) ----------
+ * A full-screen layer over the calendar, opened with the controller's Xbox / PS button. Dark and solid (no blur: the
+ * Pi can't afford it); it fades in once, the shelf slides with a transform and the highlighted game grows a little.
+ * Only the rows around the highlight exist in the page.
+ */
+.gm-root {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  color: #fff;
+  /* Solid: the calendar behind isn't drawn through it (less for the GPU to blend, and a calm, clean shelf). */
+  background: radial-gradient(ellipse at 50% 0%, #28344e, #06080c 70%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+}
+.gm-root.open {
+  opacity: 1;
+}
+.gm-head {
+  position: absolute;
+  top: 64px;
+  left: 192px;
+  right: 192px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.gm-title {
+  font-size: 64px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.gm-keys {
+  display: flex;
+  gap: 40px;
+  font-size: 26px;
+  opacity: 0.7;
+}
+.gm-shelf {
+  position: absolute;
+  top: 218px;
+  left: 192px;
+  /* Five tiles (1536 px) plus room on every side for the highlighted tile to grow and show its outline. */
+  width: calc(1536px + 2 * 32px);
+  bottom: 0;
+  overflow: hidden;
+  padding: 32px;
+  margin: -32px;
+}
+.gm-track {
+  position: relative;
+  transition: transform 0.45s var(--spring);
+}
+.gm-tile {
+  position: absolute;
+  width: 272px;
+  height: 362px;
+  border-radius: 26px;
+  overflow: hidden;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.04) 60%);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.25),
+    inset 0 0 0 1.5px rgba(255, 255, 255, 0.1);
+  transition:
+    transform 0.3s var(--spring),
+    opacity 0.3s ease;
+  opacity: 0.72;
+}
+.gm-tile.on {
+  opacity: 1;
+  transform: scale(1.07);
+  outline: 4px solid rgba(255, 255, 255, 0.92);
+  outline-offset: 6px;
+}
+.gm-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.gm-blank {
+  position: absolute;
+  inset: 0 0 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 110px;
+}
+.gm-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 44px 22px 20px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.82), rgba(0, 0, 0, 0.55) 60%, transparent);
+}
+.gm-name {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.15;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.gm-system {
+  margin-top: 6px;
+  font-size: 20px;
+  opacity: 0.7;
+}
+.gm-empty,
+.gm-now {
+  position: absolute;
+  inset: 0;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.gm-root.is-empty:not(.playing) .gm-empty,
+.gm-root.playing .gm-now {
+  display: flex;
+}
+.gm-root.playing .gm-shelf,
+.gm-root.playing .gm-head {
+  display: none;
+}
+.gm-empty-icon {
+  font-size: 140px;
+}
+.gm-empty-title,
+.gm-now-title {
+  margin-top: 24px;
+  font-size: 60px;
+  font-weight: 600;
+}
+.gm-empty-sub {
+  margin-top: 14px;
+  font-size: 32px;
+  opacity: 0.65;
+}

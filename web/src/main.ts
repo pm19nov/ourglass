@@ -23,6 +23,7 @@ import type { CalendarEvent, DisplayConfig, Photo, Sourced, SystemStats, TodoLis
 import { getJson } from './api.js';
 import { DEMO } from './demo.js';
 import { watchGamepads } from './gamepad.js';
+import { createGames } from './games.js';
 import { createDisplay } from './glass.js';
 
 export interface Ctx {
@@ -236,6 +237,19 @@ function setUpDemo(): void {
   document.body.append(badge);
 }
 
+// A game controller (Xbox, PlayStation 4 or 5) works like the remote: D-pad or left stick, A for OK, B for Back.
+const pad = watchGamepads();
+// Games mode (GAMES=on): the Xbox / PS button opens the games shelf. While a game is on the TV, the page behind it
+// rests: the photo holds still and the controller is the game's.
+const games = createGames({
+  stage,
+  hint: (text, ms) => showRemoteHint(text, ms),
+  onPlaying: (playing) => {
+    display.pause(playing);
+    pad.suspend(playing);
+  },
+});
+
 let statsStarted = false;
 poll<DisplayConfig>('config', '/api/config', MINUTE, (c) => {
   // A restarted server may bring new code or settings: reload to pick them up.
@@ -247,6 +261,7 @@ poll<DisplayConfig>('config', '/api/config', MINUTE, (c) => {
   seenVersion = c.serverVersion;
   setClockFormat(c.clock);
   config = c;
+  games.enable(c.games === true && !DEMO);
   if (c.systemStats !== 'off' && !statsStarted) {
     statsStarted = true;
     // Device stats (CPU, memory, temperature) update in place without a full render: a render replays the
@@ -359,9 +374,6 @@ if (!DEMO) {
     true,
   );
 }
-
-// A game controller (Xbox over Bluetooth) works like the remote: D-pad or left stick, A for OK, B for Back.
-watchGamepads();
 
 poll<Sourced<Weather>>('weather', '/api/weather', 5 * MINUTE, (w) => (weather = w));
 poll<Sourced<CalendarEvent[]>>('events', '/api/events', 2 * MINUTE, (e) => (events = e));

@@ -19,9 +19,16 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 - **World clocks:** `WORLD_CLOCKS=Mumbai=Asia/Kolkata, London=Europe/London` adds those times to the clock's
   full-screen card, with "Tomorrow" when their date is ahead and the difference (+10h 30m). Up to six.
 
-- **An Xbox controller works as the remote:** the D-pad or left stick move (hold to repeat), A opens and B goes back,
-  everywhere the TV remote works. Pair it over Bluetooth once (docs/raspberry-pi.md); it reconnects when switched on.
-  The page reads the controller only while it's connected.
+- **A game controller works as the remote:** an Xbox, PlayStation 4 or PlayStation 5 controller. The D-pad or left
+  stick move (hold to repeat), A opens and B goes back, everywhere the TV remote works. Pair it over Bluetooth once
+  (docs/games.md); it reconnects when switched on. The page reads the controller only while it's connected. A
+  PlayStation touchpad no longer moves a mouse pointer on the TV.
+- **Games mode** (`GAMES=on`): 90s console games on the TV (NES, SNES, Mega Drive / Genesis, Game Boy / Advance),
+  played with RetroArch. The controller's Xbox / PS button opens a shelf of the games in `GAMES_DIR` with their
+  covers; A plays. Your place is saved whenever a game ends and picked up next time; the Xbox / PS button opens the
+  game's menu and View + Menu quits back to the calendar. A game nobody is holding a controller for ends by itself.
+  Each game runs as its own service with a memory ceiling; the watchdog and the TV's evening switch-off wait for it.
+  Costs nothing until a game starts. See docs/games.md.
 
 ### Changed
 - **Settings open from ⚙ on the device card** (select the stats pill, OK, then OK) instead of pressing OK twice.

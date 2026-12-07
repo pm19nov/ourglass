@@ -4,8 +4,8 @@
  *
  * Browsers have no "button pressed" event for pads, only a snapshot to read, so this reads it on a timer, but only
  * while a pad is connected: quickly (20×/s) for a while after it was used, slowly (4×/s) once it sits idle, and not
- * at all once it disconnects (an Xbox controller switches itself off after 15 idle minutes). Each read is a few
- * microseconds and never draws anything.
+ * at all once it disconnects (an Xbox controller switches itself off after 15 idle minutes) or while a game has the
+ * controller (Games mode). Each read is a few microseconds and never draws anything.
  */
 import { PAD_IDLE, type PadState, padActive, padStep } from '../../shared/gamepad.js';
 
@@ -14,11 +14,19 @@ const SLOW_MS = 250;
 /** Stay quick this long after the last press, so a pause between presses doesn't make the next one feel late. */
 const AWAKE_MS = 10_000;
 
-export function watchGamepads(): void {
-  if (typeof navigator.getGamepads !== 'function') return;
+export interface GamepadWatch {
+  /** While a game runs the pad is the game's: stop reading it. */
+  suspend(suspended: boolean): void;
+}
+
+export function watchGamepads(): GamepadWatch {
   let timer: number | undefined;
   let state: PadState = PAD_IDLE;
   let lastUsed = 0;
+  let suspended = false;
+  /** The next read only notes what is held (buttons still down from the game must not press anything here). */
+  let seed = false;
+  const supported = typeof navigator.getGamepads === 'function';
 
   const firstPad = (): Gamepad | null => {
     try {
@@ -36,29 +44,33 @@ export function watchGamepads(): void {
 
   const read = () => {
     timer = undefined;
-    const pad = firstPad();
+    const pad = suspended ? null : firstPad();
     if (!pad) {
       state = PAD_IDLE;
-      return; // stop: gamepadconnected starts it again
+      return; // stop: gamepadconnected (or the end of the game) starts it again
     }
     const now = performance.now();
     if (!document.hidden) {
       const step = padStep(state, { pressed: pad.buttons.map((b) => b.pressed), axes: pad.axes }, now);
-      state = step.state;
+      // Seeding: remember what is held, with a direction's repeat far off, and press nothing.
+      state = seed ? { ...step.state, repeatAt: step.state.held ? Number.POSITIVE_INFINITY : 0 } : step.state;
       if (step.keys.length || padActive(state)) lastUsed = now;
-      for (const key of step.keys) {
-        try {
-          press(key);
-        } catch (err) {
-          console.warn('[gamepad]', err); // a handler's error must not stop the pad
+      if (!seed) {
+        for (const key of step.keys) {
+          try {
+            press(key);
+          } catch (err) {
+            console.warn('[gamepad]', err); // a handler's error must not stop the pad
+          }
         }
       }
+      seed = false;
     }
     timer = window.setTimeout(read, now - lastUsed < AWAKE_MS ? FAST_MS : SLOW_MS);
   };
 
   const start = () => {
-    if (timer === undefined) read();
+    if (supported && !suspended && timer === undefined) read();
   };
   window.addEventListener('gamepadconnected', () => {
     lastUsed = performance.now();
@@ -67,4 +79,19 @@ export function watchGamepads(): void {
   // A disconnect needs nothing: the next read finds no pad and stops. Another pad may still be connected.
   window.addEventListener('gamepaddisconnected', start);
   start(); // a pad used before this page loaded (after a reload) is already listed
+
+  return {
+    suspend(on) {
+      if (on === suspended) return;
+      suspended = on;
+      clearTimeout(timer);
+      timer = undefined;
+      state = PAD_IDLE;
+      if (!on) {
+        seed = true;
+        lastUsed = performance.now();
+        start();
+      }
+    },
+  };
 }

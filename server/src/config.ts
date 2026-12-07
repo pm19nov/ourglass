@@ -151,6 +151,15 @@ const schema = z
       .string()
       .default('22:30')
       .transform((v, ctx) => clock(v, ctx)),
+    GAMES: choice<'on' | 'off'>('GAMES', { on: 'on', off: 'off' }, 'off'),
+    GAMES_DIR: optionalText,
+    // An ALSA device name, e.g. hdmi:CARD=vc4hdmi1,DEV=0; empty = the HDMI port the TV is on.
+    GAMES_AUDIO_DEVICE: optionalText.pipe(
+      z
+        .string()
+        .regex(/^[A-Za-z0-9_:=,.-]{1,80}$/, 'Must be an ALSA device name, e.g. hdmi:CARD=vc4hdmi0,DEV=0')
+        .optional(),
+    ),
     CALDAV_URL: z.string().url().default('https://caldav.icloud.com/'),
     PHOTO_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(3600).default(30),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
@@ -228,6 +237,18 @@ export interface Config {
     todoist: string[];
   };
   views: ViewSchedule;
+  /** Games mode (GAMES=on): retro games on the TV with a game controller, played with RetroArch. */
+  games: {
+    enabled: boolean;
+    /** Where the game files are (GAMES_DIR, default <DATA_DIR>/games). */
+    dir: string;
+    /** RetroArch's configuration, the running session, battery saves and resume points. */
+    stateDir: string;
+    /** Resized covers. */
+    coverCacheDir: string;
+    /** GAMES_AUDIO_DEVICE; null = the TV's HDMI port. */
+    audioDevice: string | null;
+  };
   logLevel: string;
 }
 
@@ -285,6 +306,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       folder: e.PHOTOS_FOLDER ? path.resolve(e.PHOTOS_FOLDER) : null,
       intervalSeconds: e.PHOTO_INTERVAL_SECONDS,
       dir: path.resolve(e.DATA_DIR, 'photos'),
+    },
+    games: {
+      enabled: e.GAMES === 'on',
+      dir: path.resolve(e.GAMES_DIR ?? path.join(e.DATA_DIR, 'games')),
+      stateDir: path.resolve(e.DATA_DIR, 'games-state'),
+      coverCacheDir: path.resolve(e.DATA_DIR, 'cache', 'game-covers'),
+      audioDevice: e.GAMES_AUDIO_DEVICE ?? null,
     },
     logLevel: e.LOG_LEVEL,
   };

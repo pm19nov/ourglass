@@ -4,13 +4,16 @@
  * systemd already restarts the server and the browser within seconds when they *exit*. This covers the cases
  * where they keep running but stop working:
  * - the server stops answering /api/health (hung event loop, deadlock) → restart the server;
- * - the display stops checking in (frozen page, crashed tab, blank error page) → restart the browser.
+ * - the display stops checking in (frozen page, crashed tab, blank error page) → restart the browser, unless a game
+ *   is on the TV in front of it (Games mode).
  * Restarts are spaced out, so a slow boot or a real outage can't cause a restart loop.
  */
 
 export interface HealthSnapshot {
   uptimeSeconds: number;
   display: { lastSeenSecondsAgo: number } | null;
+  /** Games mode: a game is on the TV, in front of the browser. Absent on older servers. */
+  game?: { playing: boolean } | null;
 }
 
 export interface WatchState {
@@ -67,6 +70,9 @@ export function decide(
   }
 
   const ok = { ...state, serverFailures: 0 };
+  // A game is on the TV: restarting the browser would put it in front of the game. The page behind keeps its
+  // heartbeat anyway; this is for when it doesn't (and once the game ends, the usual rules apply again).
+  if (health.game?.playing) return { action: 'none', state: ok, reason: 'healthy' };
   const seen = health.display?.lastSeenSecondsAgo ?? null;
   const stuck =
     seen === null

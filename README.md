@@ -39,6 +39,7 @@ Ourglass is one cohesive, glanceable design, read from across a room, that a $35
 - **Use the TV remote:** the arrows highlight anything on screen and OK opens it full screen with more detail (the whole
   forecast, an event with its notes, a whole day, a whole list); Back closes it. Push past the edge, or use the page
   dots at the bottom, to slide to the next screen. On a laptop, Enter is OK and Esc is Back.
+- **Games mode (optional):** 90s console games (NES, SNES, Mega Drive, Game Boy) on the TV with an Xbox or PlayStation controller. The Xbox / PS button opens the shelf; your place is saved; the calendar comes back when you're done. The controller also works as the remote. [docs/games.md](docs/games.md)
 - **Your formats:** °F or °C, 12- or 24-hour clock, weeks starting Sunday or Monday.
 - **Set up from your phone:** scan the QR code on the TV; no keyboard, no config files. To change something later, open the device card with the TV remote and press OK on ⚙. A one-line installer sets up the Pi.
 

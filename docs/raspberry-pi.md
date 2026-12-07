@@ -229,28 +229,11 @@ bottom, slide to the next screen; ◀ ▶ on the month title page through the ne
 (the phone-setup QR code; Back/Esc closes it). Any USB or Bluetooth
 remote that acts as a keyboard works without setup.
 
-**A game controller works too.** An Xbox controller (or any pad Chromium reads) drives the display like the remote:
-the D-pad or left stick are the arrows (hold to repeat), A is OK and B is Back. Over Bluetooth, the Xbox Series
-controller (model 1914) and the Xbox One S controller (1708) pair once and then reconnect when switched on; older
-Xbox One controllers (1537, 1697) need a USB cable. To pair:
-
-1. If `bluetoothctl show` says `Powered: no` and `power on` fails, Bluetooth is blocked:
-   `echo 0 | sudo tee /sys/class/rfkill/rfkill0/soft` (the Pi remembers it).
-2. Put the controller in pairing mode (hold the small button on its top edge until the logo blinks fast), then pair
-   from **one** `bluetoothctl` session, so something answers the controller's pairing request:
-   ```
-   bluetoothctl
-   agent NoInputNoOutput
-   default-agent
-   scan on          # wait for "Xbox Wireless Controller" (it may first show only as its address)
-   scan off         # stop scanning before pairing: on a Pi 4, Wi-Fi and Bluetooth share one radio
-   pair XX:XX:XX:XX:XX:XX
-   trust XX:XX:XX:XX:XX:XX
-   connect XX:XX:XX:XX:XX:XX
-   ```
-
+**A game controller works too.** An Xbox, PlayStation 4 or PlayStation 5 controller drives the display like the
+remote: the D-pad or left stick are the arrows (hold to repeat), A (✕) is OK and B (○) is Back. With Games mode on,
+its Xbox / PS button opens the games shelf. Pairing over Bluetooth: [games.md → Controllers](games.md#controllers).
 The page reads the pad only while one is connected (20 times a second for a while after a press, 4 when idle), and
-nothing once it disconnects. An Xbox controller switches itself off after 15 idle minutes.
+nothing once it disconnects or while a game has it.
 
 Many TVs also send their own remote's buttons to the Pi over HDMI-CEC, and Raspberry Pi OS turns them into arrow key
 presses by itself, so the TV remote just works (confirmed on a Hisense). OK and Back arrive as keys the browser can't
