@@ -135,6 +135,33 @@ describe('TvManager', () => {
     await tv.tick();
     expect(calls.filter((c) => c.includes('--standby'))).toHaveLength(1);
   });
+
+  it('waits for a game to end before the evening switch-off, then switches off (Games mode)', async () => {
+    let now = at('2026-11-29T22:30:00').getTime();
+    let playing = true;
+    const { runner, calls } = fakeCec();
+    const tv = new TvManager({ cec: new CecController(runner), schedule: day, timezone: NY, now: () => now, busy: () => playing });
+    await tv.tick();
+    now = at('2026-11-29T23:40:00').getTime(); // long past the catch-up window
+    await tv.tick();
+    expect(calls.some((c) => c.includes('--standby'))).toBe(false);
+    playing = false;
+    await tv.tick();
+    await tv.tick();
+    expect(calls.filter((c) => c.includes('--standby'))).toHaveLength(1);
+  });
+
+  it('forgets a waiting switch-off once the morning switch-on comes', async () => {
+    let now = at('2026-11-29T22:30:00').getTime();
+    let playing = true;
+    const { runner, calls } = fakeCec();
+    const tv = new TvManager({ cec: new CecController(runner), schedule: day, timezone: NY, now: () => now, busy: () => playing });
+    await tv.tick();
+    now = at('2026-11-30T06:30:00').getTime();
+    playing = false;
+    await tv.tick();
+    expect(calls.some((c) => c.includes('--standby'))).toBe(false);
+  });
 });
 
 describe('TV settings', () => {

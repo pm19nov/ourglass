@@ -229,6 +229,12 @@ bottom, slide to the next screen; ◀ ▶ on the month title page through the ne
 (the phone-setup QR code; Back/Esc closes it). Any USB or Bluetooth
 remote that acts as a keyboard works without setup.
 
+**A game controller works too.** An Xbox, PlayStation 4 or PlayStation 5 controller drives the display like the
+remote: the D-pad or left stick are the arrows (hold to repeat), A (✕) is OK and B (○) is Back. With Games mode on,
+its Xbox / PS button opens the games shelf. Pairing over Bluetooth: [games.md → Controllers](games.md#controllers).
+The page reads the pad only while one is connected (20 times a second for a while after a press, 4 when idle), and
+nothing once it disconnects or while a game has it.
+
 Many TVs also send their own remote's buttons to the Pi over HDMI-CEC, and Raspberry Pi OS turns them into arrow key
 presses by itself, so the TV remote just works (confirmed on a Hisense). OK and Back arrive as keys the browser can't
 use, so the installer adds a small keymap, `/etc/udev/hwdb.d/70-ourglass-remote.hwdb`

@@ -18,6 +18,10 @@ import { SystemMonitor } from './system.js';
 import { CecController } from './tv/cec.js';
 import { TvManager } from './tv/tv.js';
 import { fetchTodoLists, todoListsSchema } from './todoist.js';
+import { JoystickActivity } from './games/activity.js';
+import { GameLauncher } from './games/launcher.js';
+import { GameLibrary } from './games/library.js';
+import { controllerConnected, DEBIAN_RETROARCH, detectHdmiAudioDevice } from './games/retroarch.js';
 import { fetchWeather, weatherSchema } from './weather.js';
 
 loadEnv();
@@ -207,7 +211,34 @@ const system = new SystemMonitor().start();
 // `npm run setup` (or POST /api/setup/start from this device) opens the phone settings page again.
 const setup = new SetupManager({ envFile: ENV_FILE, port: SETUP_PORT, onSaved: restartAfterSetup, log: (m) => app.log.info(m) });
 
-const app = await buildApp({ config, logger: { level: config.logLevel }, sources, system, setup, tv: () => tv?.status() ?? null });
+// Games mode: the shelf (the games folder) and the launcher (RetroArch, one game at a time, as its own systemd unit).
+const games = config.games.enabled ? gamesMode() : undefined;
+
+function gamesMode() {
+  const { dir, stateDir, coverCacheDir, audioDevice } = config.games;
+  const log = (m: string) => app.log.info(m);
+  const library = new GameLibrary({ dir, cacheDir: coverCacheDir, log });
+  const launcher = new GameLauncher({
+    library,
+    paths: { ...DEBIAN_RETROARCH, savesDir: path.join(stateDir, 'saves'), statesDir: path.join(stateDir, 'states'), stateDir },
+    audioDevice: async () => audioDevice ?? (await detectHdmiAudioDevice()),
+    controllerConnected: () => controllerConnected(),
+    activity: new JoystickActivity(),
+    stateDir,
+    log,
+  });
+  return { library, launcher };
+}
+
+const app = await buildApp({
+  config,
+  logger: { level: config.logLevel },
+  sources,
+  system,
+  setup,
+  tv: () => tv?.status() ?? null,
+  ...(games ? { games } : {}),
+});
 
 // TV on/off over HDMI-CEC: wakes the TV after a reboot (during the "on" hours) and follows the schedule.
 const tv = config.tv.control
@@ -216,6 +247,7 @@ const tv = config.tv.control
       schedule: config.tv.schedule,
       timezone: config.timezone,
       log: (m) => app.log.info(m),
+      busy: () => games?.launcher.busy() ?? false,
     }).start()
   : null;
 
@@ -225,6 +257,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     app.log.info(`${signal} received, shutting down`);
     system.stop();
     tv?.stop();
+    games?.launcher.close(); // a game keeps running; the next server picks it up
     void setup.stop();
     // Never hang on shutdown: systemd would wait 90 s before killing us.
     setTimeout(() => process.exit(1), 5_000).unref();
@@ -236,6 +269,8 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 }
 
 await app.listen({ port: config.port, host: config.host });
+// A game still on the TV from before a restart (a deploy, a crash) is watched again.
+if (games) void games.launcher.recover();
 
 // Keep caches warm so the display (and the health page) never wait on a cold fetch.
 // get() only refetches when data is past its TTL; failures are already logged and cached.

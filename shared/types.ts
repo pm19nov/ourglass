@@ -128,6 +128,8 @@ export interface DisplayConfig {
   systemStats: SystemStatsMode;
   /** Other time zones (WORLD_CLOCKS), shown on the clock's full-screen card. */
   worldClocks: WorldClock[];
+  /** Games mode is on (GAMES=on): the controller's Xbox / PS button opens the games shelf. */
+  games: boolean;
   /** Changes on every server start; the display reloads itself when it changes (new code or settings). */
   serverVersion: string;
 }

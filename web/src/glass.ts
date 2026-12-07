@@ -136,7 +136,8 @@ export interface Display {
   /** New device stats for the stats pill (updated in place; no re-render). */
   system(stats: SystemStats, mode: SystemStatsMode, unit: TemperatureUnit): void;
   /** Slide to the next (1) or previous (-1) screen, with nothing selected. */
-  flick(step: 1 | -1): void;
+  flick(step: 1 | -1): void; /** Hold the photo still while something covers the display (a game). */
+  pause(paused: boolean): void;
 }
 
 export interface DisplayOptions {
@@ -515,7 +516,7 @@ export function createDisplay(opts: DisplayOptions = { onSettings: null }): Disp
     refreshStats();
   }
 
-  return { element, update, current: () => shown, system, flick };
+  return { element, update, current: () => shown, system, flick, pause: (p) => fader.pause(p) };
 }
 
 // ---------- today ----------

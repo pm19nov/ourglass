@@ -65,6 +65,36 @@ if command -v systemd-hwdb >/dev/null && ! cmp -s deploy/ourglass-remote.hwdb "$
   fi
 fi
 
+# Game controllers (deploy/ourglass-controllers.rules): a PlayStation controller's touchpad must not act as a mouse on
+# the wall. Xbox, PS4 and PS5 controllers need nothing else (pairing: docs/games.md).
+PAD_RULES=/etc/udev/rules.d/70-ourglass-controllers.rules
+if command -v udevadm >/dev/null && ! cmp -s deploy/ourglass-controllers.rules "$PAD_RULES"; then
+  if sudo -n install -D -m 644 deploy/ourglass-controllers.rules "$PAD_RULES" && sudo -n udevadm control --reload; then
+    sudo -n udevadm trigger --subsystem-match=input --action=change || true
+    echo "✓ Game controllers: PlayStation touchpads won't move a pointer"
+  else
+    echo "! Could not set up game controllers (needs sudo); a PlayStation touchpad may move a pointer" >&2
+  fi
+fi
+
+# Games mode (GAMES=on in .env, docs/games.md): RetroArch and one emulator core per console. The list of cores comes
+# from the code (shared/games.ts), so a console added there is installed here. Only what is missing is installed;
+# --no-install-recommends keeps it to what the games need (about 0.5 GB on disk, nothing in memory until a game runs).
+GAMES_SETTING="$(sed -n 's/^GAMES=["'\'']*\([A-Za-z]*\).*/\1/p' "$ROOT/.env" | tail -1 | tr '[:upper:]' '[:lower:]')"
+if [ "$GAMES_SETTING" = on ]; then
+  GAME_PACKAGES="retroarch $("$NODE" --input-type=module -e "const m = await import('$HERE/dist/node/shared/games.js'); console.log(m.gamePackages().join(' '))")"
+  MISSING=""
+  for pkg in $GAME_PACKAGES; do dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'install ok installed' || MISSING="$MISSING $pkg"; done
+  if [ -n "$MISSING" ]; then
+    echo "Installing for Games mode:$MISSING (a few minutes)" >&2
+    if sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends $MISSING >/dev/null; then
+      echo "✓ Games mode: RetroArch and the consoles installed"
+    else
+      echo "! Could not install$MISSING for Games mode (needs sudo and internet); games won't start until it is" >&2
+    fi
+  fi
+fi
+
 # Output 1080p: a 4K TV otherwise gets 4K at 30 Hz, which a Pi 4 can't animate smoothly (the TV upscales 1080p cleanly).
 # Saved where Raspberry Pi OS's own Screen Configuration keeps it (kanshi), so it holds across reboots; an existing
 # layout is left alone, and OURGLASS_KEEP_RESOLUTION=1 skips this.

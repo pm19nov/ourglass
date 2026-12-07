@@ -7,6 +7,9 @@ import type { CalendarEvent, DisplayConfig, Photo, Sourced, SystemStats, TodoLis
 import { type CachedSource, SourceUnavailableError } from './cache.js';
 import { mergeEvents, withoutNotesIf } from './calendar/household.js';
 import type { Config } from './config.js';
+import type { GameLauncher } from './games/launcher.js';
+import type { GameLibrary } from './games/library.js';
+import { registerGameRoutes } from './games/routes.js';
 import type { StoredPhoto } from './photos/library.js';
 import { currentRelease } from './release.js';
 import { registerSetupRoutes } from './setup/routes.js';
@@ -31,6 +34,8 @@ export interface AppOptions {
   setup?: SetupManager;
   /** TV control status for /api/health (null when switched off). */
   tv?: () => unknown;
+  /** Games mode (GAMES=on). */
+  games?: { library: GameLibrary; launcher: GameLauncher };
   logger?: boolean | { level: string };
 }
 
@@ -46,7 +51,7 @@ const heartbeatSchema = z.object({
 });
 type Heartbeat = z.infer<typeof heartbeatSchema>;
 
-export async function buildApp({ config, sources, system, setup, tv, logger = false }: AppOptions): Promise<FastifyInstance> {
+export async function buildApp({ config, sources, system, setup, tv, games, logger = false }: AppOptions): Promise<FastifyInstance> {
   // Routine polling (the display asks every few seconds) isn't logged: on a Pi that would be ~30k journal lines a
   // day. Errors and warnings still are.
   const app = Fastify({ logger, logController: quietRequests() });
@@ -81,6 +86,7 @@ export async function buildApp({ config, sources, system, setup, tv, logger = fa
     views: config.views,
     ...config.display,
     night: config.night,
+    games: games !== undefined,
     serverVersion: String(startedAt),
   }));
 
@@ -135,6 +141,7 @@ export async function buildApp({ config, sources, system, setup, tv, logger = fa
 
   const display = registerHeartbeat(app);
   if (setup) registerSetupRoutes(app, setup);
+  if (games) registerGameRoutes(app, games.library, games.launcher);
 
   // `ok` is about data (false while offline with nothing cached); the watchdog only needs this to answer,
   // plus `display.lastSeenSecondsAgo` to know the screen is still drawing.
@@ -153,6 +160,8 @@ export async function buildApp({ config, sources, system, setup, tv, logger = fa
       display: display(),
       system: system ? await system.current() : null,
       tv: tv ? tv() : null,
+      // While a game is on the TV the watchdog leaves the browser alone (a restart would put it over the game).
+      game: games ? { playing: games.launcher.busy(), title: games.launcher.status().playing?.title ?? null } : null,
       sources: statuses,
     };
   });
