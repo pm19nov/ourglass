@@ -67,9 +67,10 @@ minutes), the game is saved and ended, and the calendar comes back.
 
 ## Controllers
 
-Any controller Linux knows as a gamepad works. Tested: Xbox Series X|S (model 1914), Xbox One S (1708), DualShock 4
-(PS4) and DualSense (PS5). Over Bluetooth they pair once, then reconnect when switched on. Older Xbox One controllers
-(1537, 1697) have no Bluetooth: use a USB cable.
+Any controller Linux knows as a gamepad should work. Tested on a Pi 4: the Xbox Series X|S controller (model 1914) over
+Bluetooth. Expected to work the same way, but not yet tried: the Xbox One S controller (1708), DualShock 4 (PS4) and
+DualSense (PS5), which Chromium and SDL give the same button layout. Over Bluetooth a controller pairs once, then
+reconnects when switched on. Older Xbox One controllers (1537, 1697) have no Bluetooth: use a USB cable.
 
 | Controller | Pairing mode |
 |---|---|
