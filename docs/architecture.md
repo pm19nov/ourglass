@@ -10,7 +10,8 @@ Ourglass is a small Node server and a framework-free web page, both written in T
  calendar links ─┼─► CachedSource ─┐                         ┌─ Chromium kiosk (the display)
  Open-Meteo    ─┤   (memory+disk) ├─► Fastify  /api/*  ◄────┤   polls, renders each minute,
  iCloud album  ─┤                 │            /photos/*     │   heartbeat every 30 s
- photo folder  ─┘   photo sync ───┘                          │
+ photo folder  ─┤   photo sync ───┘                          │
+ Todoist       ─┘
                     SystemMonitor ──► /api/system            └─ watchdog (separate process)
                                                                  reads /api/health every 15 s
 ```
@@ -27,10 +28,15 @@ Ourglass is a small Node server and a framework-free web page, both written in T
 | `server/src/setup/` | Phone setup: the session with its one-time code and temporary network listener (`setup.ts`), the settings page (`page.ts`), safe `.env` editing (`envfile.ts`), routes and the first-run server (`routes.ts`). |
 | `scripts/install-pi.sh` | The one-line Raspberry Pi installer (also the updater). CI runs it on arm64 Linux. |
 | `scripts/deploy.sh`, `scripts/pack-release.mjs` | `npm run deploy`: build here, pack a release, switch the Pi to it over SSH. |
+| `server/src/todoist.ts` | The household lists from Todoist (GET only): projects, sections and open tasks, turned into lists. `shared/lists.ts` picks their emoji and what fits on screen. |
 | `server/src/system.ts` | CPU, memory, temperature and Pi power flags, read from `/proc` and `/sys`. |
 | `server/src/watchdog.ts` | The watchdog's decision logic (pure, tested). `cli/watchdog.ts` runs it. |
 | `web/src/main.ts` | Polling, the minute clock, heartbeat and self-healing on the page. |
-| `web/src/glass.ts` | The four screens, the glass panes, keyboard navigation and the stats pill. |
+| `web/src/glass.ts` | The four screens, the glass panes, the stats pill and the TV remote (select, open, the screen carousel). |
+| `web/src/detail.ts` | The full-screen cards the remote opens: weather, an event, a day, a list, the device. |
+| `shared/select.ts` | The remote's pure logic: key map, focus keys and the spatial move to the nearest item. |
+| `shared/gamepad.ts`, `web/src/gamepad.ts` | A game controller as the remote: D-pad/stick, A and B become the same key events (with repeat), read only while a pad is connected. |
+| `shared/games.ts`, `server/src/games/`, `web/src/games.ts` | Games mode ([games.md](games.md)): the consoles, the library and covers, RetroArch's configuration, the launcher (each game its own systemd unit), the API and the shelf. |
 | `web/src/demo.ts` | The live demo's built-in data (`npm run build:demo`, published to GitHub Pages by `.github/workflows/pages.yml`). |
 | `web/src/fader.ts` | The photo crossfade, and whether a photo fills the screen or is shown whole. |
 | `deploy/` | systemd user units (templates), the kiosk launcher (`kiosk.sh`, Chromium's flags), `lean-session.sh` (which desktop programs run around the kiosk), `install.sh`, `uninstall.sh`, and `activate.sh` (switch to a release with a health check and automatic rollback; the decision logic is `server/src/release.ts`). |
@@ -53,6 +59,7 @@ Every source is a `CachedSource` with these behaviours:
 | Weather (Open-Meteo) | 15 min | Cache file per temperature unit. |
 | iCloud calendars | 5 min | All-or-nothing across accounts, so one failing account never silently drops a person's events. |
 | Each calendar link | 15 min | Independent: one bad link only marks the calendar stale. |
+| Todoist lists | 2 min | Optional (`TODOIST_API_TOKEN`). Three small GETs per refresh. |
 | Photos | 10 min | Downloads only new or changed photos. Removes deleted ones. Album and folder sync together, all or nothing. |
 
 The calendar window runs from yesterday to a week ahead, and also covers the whole month grid (for either week start).
@@ -67,10 +74,12 @@ All endpoints are `GET`, return JSON and send `Cache-Control: no-store`, except 
 | `/api/config` | Display settings: time zone, place name, people, formats, screen schedule, photo interval. `serverVersion` changes on each server start; the page reloads when it does. |
 | `/api/weather` | `Sourced<Weather>`: current conditions, 7 days and 12 hours, in `unit`. |
 | `/api/events` | `Sourced<CalendarEvent[]>`, merged from every calendar source. 503 only if none is available. |
+| `/api/lists` | `Sourced<TodoList[]>`: the household lists (groceries, chores), items in Todoist's order. Empty when Todoist isn't set up. |
 | `/api/photos` | `Sourced<Photo[]>`, each with `url` and `blurUrl` under `/photos/`. |
 | `/photos/<id>.jpg`, `/photos/<id>.blur.jpg` | The processed images (immutable, cached 7 days). Nothing else in the data folder is served. |
 | `/api/system` | `SystemStats`: CPU %, memory, SoC °C, Pi power flags, load, uptime. |
-| `/api/setup`, `/api/setup/qr.svg` | Whether phone setup is active, and its QR code (the display shows it). `POST /api/setup/start` opens it again (OK twice on the remote, or `npm run setup`) and `POST /api/setup/stop` closes a session opened that way (Back); both only from this device. |
+| `/api/setup`, `/api/setup/qr.svg` | Whether phone setup is active, and its QR code (the display shows it). `POST /api/setup/start` opens it again (⚙ on the device card, or `npm run setup`) and `POST /api/setup/stop` closes a session opened that way (Back); both only from this device. |
+| `/api/games`, `/api/games/<id>/cover.jpg` | Games mode only: the shelf and what is playing, and each game's resized cover. `POST /api/games/<id>/play` and `POST /api/games/stop` start and end a game, only from this device. |
 | `/api/health` | Every source's `fetchedAt`, `stale` and `lastError`; the display's last heartbeat; the device stats; server memory and uptime. |
 | `POST /api/heartbeat` | Sent by the display every 30 s, but only while renders are succeeding. Body: `{view, heapMb, uptimeSeconds}`, at most 1 KB. |
 

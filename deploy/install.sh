@@ -50,7 +50,7 @@ systemctl --user enable --now ourglass.service ourglass-watchdog.service
 FULL_DESKTOP="${OURGLASS_FULL_DESKTOP:-$(sed -n 's/^OURGLASS_FULL_DESKTOP=\([0-9]\).*/\1/p' "$ROOT/.env" | tail -1)}"
 if [ "$FULL_DESKTOP" = 1 ]; then deploy/lean-session.sh full; else deploy/lean-session.sh lean; fi
 
-# The TV remote's OK and Back buttons (deploy/ourglass-remote.hwdb): OK twice opens the phone setup, Back closes it.
+# The TV remote's OK and Back buttons (deploy/ourglass-remote.hwdb): OK opens what is highlighted, Back closes it.
 # The kernel sends them as keys the browser can't see; this makes them Enter and Esc. Needs sudo without a password,
 # like the lean session above, and applies straight away to the remote's input devices only.
 REMOTE_HWDB=/etc/udev/hwdb.d/70-ourglass-remote.hwdb
@@ -59,9 +59,39 @@ if command -v systemd-hwdb >/dev/null && ! cmp -s deploy/ourglass-remote.hwdb "$
     for dev in /sys/class/input/event*; do
       if grep -qs '^vc4-hdmi-[0-9]*$' "$dev/device/name"; then sudo -n udevadm trigger --action=change "$dev" || true; fi
     done
-    echo "✓ TV remote: OK and Back buttons set up (OK twice changes settings)"
+    echo "✓ TV remote: OK and Back buttons set up "
   else
     echo "! Could not set up the TV remote's OK and Back buttons (needs sudo); the arrows still work" >&2
+  fi
+fi
+
+# Game controllers (deploy/ourglass-controllers.rules): a PlayStation controller's touchpad must not act as a mouse on
+# the wall. Xbox, PS4 and PS5 controllers need nothing else (pairing: docs/games.md).
+PAD_RULES=/etc/udev/rules.d/70-ourglass-controllers.rules
+if command -v udevadm >/dev/null && ! cmp -s deploy/ourglass-controllers.rules "$PAD_RULES"; then
+  if sudo -n install -D -m 644 deploy/ourglass-controllers.rules "$PAD_RULES" && sudo -n udevadm control --reload; then
+    sudo -n udevadm trigger --subsystem-match=input --action=change || true
+    echo "✓ Game controllers: PlayStation touchpads won't move a pointer"
+  else
+    echo "! Could not set up game controllers (needs sudo); a PlayStation touchpad may move a pointer" >&2
+  fi
+fi
+
+# Games mode (GAMES=on in .env, docs/games.md): RetroArch and one emulator core per console. The list of cores comes
+# from the code (shared/games.ts), so a console added there is installed here. Only what is missing is installed;
+# --no-install-recommends keeps it to what the games need (about 0.5 GB on disk, nothing in memory until a game runs).
+GAMES_SETTING="$(sed -n 's/^GAMES=["'\'']*\([A-Za-z]*\).*/\1/p' "$ROOT/.env" | tail -1 | tr '[:upper:]' '[:lower:]')"
+if [ "$GAMES_SETTING" = on ]; then
+  GAME_PACKAGES="retroarch $("$NODE" --input-type=module -e "const m = await import('$HERE/dist/node/shared/games.js'); console.log(m.gamePackages().join(' '))")"
+  MISSING=""
+  for pkg in $GAME_PACKAGES; do dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'install ok installed' || MISSING="$MISSING $pkg"; done
+  if [ -n "$MISSING" ]; then
+    echo "Installing for Games mode:$MISSING (a few minutes)" >&2
+    if sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends $MISSING >/dev/null; then
+      echo "✓ Games mode: RetroArch and the consoles installed"
+    else
+      echo "! Could not install$MISSING for Games mode (needs sudo and internet); games won't start until it is" >&2
+    fi
   fi
 fi
 

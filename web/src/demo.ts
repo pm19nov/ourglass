@@ -4,7 +4,7 @@
  */
 import { sampleEvents } from '../../shared/sample.js';
 import { addDays, dateKey, zonedParts } from '../../shared/time.js';
-import type { CalendarEvent, DisplayConfig, Photo, Sourced, SystemStats, Weather } from '../../shared/types.js';
+import type { CalendarEvent, DisplayConfig, Photo, Sourced, SystemStats, TodoList, Weather } from '../../shared/types.js';
 
 export const DEMO = import.meta.env.VITE_DEMO === '1';
 
@@ -42,7 +42,13 @@ const config: DisplayConfig = {
   clock: fahrenheit ? '12h' : '24h',
   weekStart: fahrenheit ? 0 : 1,
   systemStats: 'on',
+  worldClocks: [
+    { label: 'London', timeZone: 'Europe/London' },
+    { label: 'Mumbai', timeZone: 'Asia/Kolkata' },
+    { label: 'Tokyo', timeZone: 'Asia/Tokyo' },
+  ],
   night: { from: 22 * 60, to: 5 * 60 },
+  games: false,
   serverVersion: 'demo',
 };
 
@@ -93,6 +99,20 @@ function weather(now: Date): Weather {
   };
 }
 
+/** A shared Todoist project with two sections, as a household would have it. */
+const LISTS: TodoList[] = [
+  {
+    id: 'demo-grocery',
+    name: 'Grocery',
+    items: ['Milk', 'Eggs', 'Bananas', 'Paneer', 'Coriander', 'Coffee beans', 'Dish soap'].map((title, i) => ({ id: `g${i}`, title })),
+  },
+  {
+    id: 'demo-chores',
+    name: 'Chores',
+    items: ['Laundry', 'Water the plants', 'Take out recycling', 'Vacuum upstairs'].map((title, i) => ({ id: `c${i}`, title })),
+  },
+];
+
 let wobble = 0;
 function system(): SystemStats {
   wobble++;
@@ -134,6 +154,7 @@ export async function demoApi<T>(path: string): Promise<T> {
         'photos',
       ),
     '/api/system': () => system(),
+    '/api/lists': () => sourced(LISTS, 'lists'),
   };
   const answer = answers[path];
   if (!answer) throw new Error(`${path} is not part of the demo`);

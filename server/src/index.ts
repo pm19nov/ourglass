@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { CalendarEvent, Weather } from '../../shared/types.js';
+import type { CalendarEvent, TodoList, Weather } from '../../shared/types.js';
 import { buildApp, type Sources } from './app.js';
 import { CachedSource } from './cache.js';
 import { CalDavClient } from './calendar/caldav.js';
@@ -17,6 +17,11 @@ import { DEFAULT_SETUP_PORT, SetupManager } from './setup/setup.js';
 import { SystemMonitor } from './system.js';
 import { CecController } from './tv/cec.js';
 import { TvManager } from './tv/tv.js';
+import { fetchTodoLists, todoListsSchema } from './todoist.js';
+import { JoystickActivity } from './games/activity.js';
+import { GameLauncher } from './games/launcher.js';
+import { GameLibrary } from './games/library.js';
+import { controllerConnected, DEBIAN_RETROARCH, detectHdmiAudioDevice } from './games/retroarch.js';
 import { fetchWeather, weatherSchema } from './weather.js';
 
 loadEnv();
@@ -163,6 +168,28 @@ function photoSource(): CachedSource<StoredPhoto[]> {
   return source;
 }
 
+function listSource(): CachedSource<TodoList[]> | undefined {
+  const { todoistToken: token, todoist: lists } = config.lists;
+  if (!token) return undefined;
+  // A TODOIST_LISTS name that matches nothing is logged once, not on every refresh.
+  const warned = new Set<string>();
+  const warn = (msg: string) => {
+    if (warned.has(msg)) return;
+    warned.add(msg);
+    app.log.warn(msg);
+  };
+  return new CachedSource<TodoList[]>({
+    name: 'lists: Todoist',
+    file: path.join(config.dataDir, 'cache', 'todoist.json'),
+    // Something added at the shop shows up at home within a couple of minutes; 3 small GETs each time.
+    ttlMs: 2 * MINUTE,
+    retryAfterMs: 2 * MINUTE,
+    fetch: () => fetchTodoLists({ token, lists, warn }),
+    parse: (raw) => todoListsSchema.parse(raw),
+    onError: (msg, err) => app.log.warn({ err }, msg),
+  });
+}
+
 const sources: Sources = {
   weather: new CachedSource<Weather>({
     name: 'weather',
@@ -176,6 +203,7 @@ const sources: Sources = {
   }),
   events: calendarSources(),
   photos: photoSource(),
+  lists: listSource(),
 };
 
 const system = new SystemMonitor().start();
@@ -183,7 +211,34 @@ const system = new SystemMonitor().start();
 // `npm run setup` (or POST /api/setup/start from this device) opens the phone settings page again.
 const setup = new SetupManager({ envFile: ENV_FILE, port: SETUP_PORT, onSaved: restartAfterSetup, log: (m) => app.log.info(m) });
 
-const app = await buildApp({ config, logger: { level: config.logLevel }, sources, system, setup, tv: () => tv?.status() ?? null });
+// Games mode: the shelf (the games folder) and the launcher (RetroArch, one game at a time, as its own systemd unit).
+const games = config.games.enabled ? gamesMode() : undefined;
+
+function gamesMode() {
+  const { dir, stateDir, coverCacheDir, audioDevice } = config.games;
+  const log = (m: string) => app.log.info(m);
+  const library = new GameLibrary({ dir, cacheDir: coverCacheDir, log });
+  const launcher = new GameLauncher({
+    library,
+    paths: { ...DEBIAN_RETROARCH, savesDir: path.join(stateDir, 'saves'), statesDir: path.join(stateDir, 'states'), stateDir },
+    audioDevice: async () => audioDevice ?? (await detectHdmiAudioDevice()),
+    controllerConnected: () => controllerConnected(),
+    activity: new JoystickActivity(),
+    stateDir,
+    log,
+  });
+  return { library, launcher };
+}
+
+const app = await buildApp({
+  config,
+  logger: { level: config.logLevel },
+  sources,
+  system,
+  setup,
+  tv: () => tv?.status() ?? null,
+  ...(games ? { games } : {}),
+});
 
 // TV on/off over HDMI-CEC: wakes the TV after a reboot (during the "on" hours) and follows the schedule.
 const tv = config.tv.control
@@ -192,6 +247,7 @@ const tv = config.tv.control
       schedule: config.tv.schedule,
       timezone: config.timezone,
       log: (m) => app.log.info(m),
+      busy: () => games?.launcher.busy() ?? false,
     }).start()
   : null;
 
@@ -201,6 +257,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     app.log.info(`${signal} received, shutting down`);
     system.stop();
     tv?.stop();
+    games?.launcher.close(); // a game keeps running; the next server picks it up
     void setup.stop();
     // Never hang on shutdown: systemd would wait 90 s before killing us.
     setTimeout(() => process.exit(1), 5_000).unref();
@@ -212,11 +269,15 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 }
 
 await app.listen({ port: config.port, host: config.host });
+// A game still on the TV from before a restart (a deploy, a crash) is watched again.
+if (games) void games.launcher.recover();
 
 // Keep caches warm so the display (and the health page) never wait on a cold fetch.
 // get() only refetches when data is past its TTL; failures are already logged and cached.
 const warm = () => {
-  for (const source of [sources.weather, ...sources.events, sources.photos]) source.get().catch(() => {});
+  for (const source of [sources.weather, ...sources.events, sources.photos, ...(sources.lists ? [sources.lists] : [])]) {
+    source.get().catch(() => {});
+  }
 };
 warm();
 setInterval(warm, MINUTE).unref();

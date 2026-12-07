@@ -7,7 +7,7 @@ It runs on a Raspberry Pi, reads your iCloud or Google calendars and a shared ph
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Live demo](https://img.shields.io/badge/live%20demo-open-8a5cf6.svg)](https://pm19nov.github.io/ourglass/)
 
-**▶ [Try the live demo](https://pm19nov.github.io/ourglass/)** in your browser. Use ← → or tap to switch screens.
+**▶ [Try the live demo](https://pm19nov.github.io/ourglass/)** in your browser. Tap to switch screens, or use the arrow keys, Enter and Esc as a TV remote.
 
 <img src="docs/media/ourglass.webp" alt="Ourglass cycling through its four screens: Home with a birthday greeting, Week, Month, and a portrait photo shown whole" width="100%">
 
@@ -36,8 +36,12 @@ Ourglass is one cohesive, glanceable design, read from across a room, that a $35
 - **Weather** from Open-Meteo (free, no API key), with live icons.
 - **Little delights:** emoji picked from event titles, a greeting by time of day, sparkles on birthdays and festivals, countdowns on quiet days. Includes a ready-made preset for Marathi festivals with Marathi names.
 - **Device health on screen:** CPU, memory, temperature and the Pi's under-voltage/throttling flags in a small pill (`SYSTEM_STATS=on|alerts|off`).
+- **Use the TV remote:** the arrows highlight anything on screen and OK opens it full screen with more detail (the whole
+  forecast, an event with its notes, a whole day, a whole list); Back closes it. Push past the edge, or use the page
+  dots at the bottom, to slide to the next screen. On a laptop, Enter is OK and Esc is Back.
+- **Games mode (optional):** 90s console games (NES, SNES, Mega Drive, Game Boy) on the TV with an Xbox or PlayStation controller. The Xbox / PS button opens the shelf; your place is saved; the calendar comes back when you're done. The controller also works as the remote. [docs/games.md](docs/games.md)
 - **Your formats:** °F or °C, 12- or 24-hour clock, weeks starting Sunday or Monday.
-- **Set up from your phone:** scan the QR code on the TV; no keyboard, no config files. To change something later, press OK twice on the TV remote. A one-line installer sets up the Pi.
+- **Set up from your phone:** scan the QR code on the TV; no keyboard, no config files. To change something later, open the device card with the TV remote and press OK on ⚙. A one-line installer sets up the Pi.
 
 ### Built to run unattended
 
@@ -60,7 +64,7 @@ Flash **Raspberry Pi OS (64-bit)** with the desktop, connect the Pi to your TV a
 curl -fsSL https://raw.githubusercontent.com/pm19nov/ourglass/main/scripts/install-pi.sh | bash
 ```
 
-Reboot, and the TV shows a QR code. **Scan it with your phone** to set things up: search for your city, choose °F or °C, then add calendars and photos. Saving restarts the screen with your settings. To change something later, **press OK twice on the TV remote** and the QR code comes back. Run the same line again any time to update to the newest [release](https://github.com/pm19nov/ourglass/releases). Details: [docs/raspberry-pi.md](docs/raspberry-pi.md).
+Reboot, and the TV shows a QR code. **Scan it with your phone** to set things up: search for your city, choose °F or °C, then add calendars and photos. Saving restarts the screen with your settings. To change something later, select the stats pill with the TV remote, press OK, then OK again on **⚙ Change settings**, and the QR code comes back. Run the same line again any time to update to the newest [release](https://github.com/pm19nov/ourglass/releases). Details: [docs/raspberry-pi.md](docs/raspberry-pi.md).
 
 ### On any computer (no Raspberry Pi needed)
 

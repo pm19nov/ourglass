@@ -71,9 +71,13 @@ Reboot (`sudo reboot`). The TV shows a **QR code**. Scan it with your phone's ca
 
 **Save**, and the screen restarts with your settings.
 
-To change something later, **press OK twice on the TV remote** (or Enter twice on a keyboard): the first press asks
-"Press OK again to change settings", the second shows the QR code again for 30 minutes, or until you save. Back closes
-it. Over SSH, `cd ~/ourglass && npm run setup` does the same.
+To change something later, use the TV remote (or a keyboard's arrows, Enter and Esc): press any arrow to highlight
+things, move to the stats pill at the top left, press OK to open the device card, then OK on **⚙ Change settings**. The
+QR code shows again for 30 minutes, or until you save. Back closes it.
+
+The remote works everywhere else too: OK opens whatever is highlighted full screen (◀ ▶ step to the next one, ▲ ▼
+scroll), and ◀ ▶ past the edge of the screen, or on the page dots at the bottom, slide to the next screen. Back steps
+out; the display returns to its schedule by itself after a quiet spell. Over SSH, `cd ~/ourglass && npm run setup` does the same.
 You can also edit `~/ourglass/.env` directly ([docs/configuration.md](configuration.md)), then run `systemctl --user restart ourglass`.
 
 ### What gets installed
@@ -218,9 +222,18 @@ To test by hand: `cec-ctl -d /dev/cec0 --to 0 --standby`, then `--image-view-on`
 
 ## TV remote (HDMI-CEC)
 
-The display responds to ← → (switch screens), ↓ ↑ (page the Month screen through the next 6 months; a future month returns after 2 minutes), Esc (back to
-the schedule) and OK/Enter twice (change settings: the phone-setup QR code; Back/Esc closes it). Any USB or Bluetooth
+The display responds to the arrows, OK/Enter and Back/Esc. Any arrow highlights what is on screen and moves the
+highlight; OK opens it full screen (◀ ▶ the next one, ▲ ▼ scroll); ◀ ▶ past the edge, or on the page dots at the
+bottom, slide to the next screen; ◀ ▶ on the month title page through the next 6 months (a future month returns after
+2 minutes). Back steps out, and while browsing returns to the schedule. Settings: OK on the stats pill, then OK on ⚙
+(the phone-setup QR code; Back/Esc closes it). Any USB or Bluetooth
 remote that acts as a keyboard works without setup.
+
+**A game controller works too.** An Xbox, PlayStation 4 or PlayStation 5 controller drives the display like the
+remote: the D-pad or left stick are the arrows (hold to repeat), A (✕) is OK and B (○) is Back. With Games mode on,
+its Xbox / PS button opens the games shelf. Pairing over Bluetooth: [games.md → Controllers](games.md#controllers).
+The page reads the pad only while one is connected (20 times a second for a while after a press, 4 when idle), and
+nothing once it disconnects or while a game has it.
 
 Many TVs also send their own remote's buttons to the Pi over HDMI-CEC, and Raspberry Pi OS turns them into arrow key
 presses by itself, so the TV remote just works (confirmed on a Hisense). OK and Back arrive as keys the browser can't

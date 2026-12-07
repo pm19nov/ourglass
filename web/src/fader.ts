@@ -88,9 +88,24 @@ export class Fader {
     if (!this.showing || !this.photos.has(this.showing.id)) void this.advance();
   }
 
+  private paused = false;
+
+  /**
+   * Holds the photo still (while a game is on the TV, the browser behind it shouldn't decode and crossfade photos
+   * nobody sees). Resuming moves to the next photo straight away.
+   */
+  pause(paused: boolean): void {
+    if (paused === this.paused) return;
+    this.paused = paused;
+    if (paused) {
+      if (this.timer) clearTimeout(this.timer);
+      this.timer = null;
+    } else if (this.photos.size > 0) void this.advance();
+  }
+
   private schedule(delayMs: number): void {
     if (this.timer) clearTimeout(this.timer);
-    this.timer = setTimeout(() => void this.advance(), delayMs);
+    this.timer = this.paused ? null : setTimeout(() => void this.advance(), delayMs);
   }
 
   /** Bumped by every advance; an older one still decoding gives way, so two can never fight over a layer. */

@@ -15,13 +15,15 @@ import './styles.css';
 
 import { type Agenda, buildAgenda } from '../../shared/agenda.js';
 import { type Countdown, countdowns, type DayPhase, dayPhase, nextUp, type NextUp } from '../../shared/brief.js';
-import { OK_AGAIN_MS, setupKey } from '../../shared/remote.js';
+import { setupKey } from '../../shared/remote.js';
 import { sampleEvents } from '../../shared/sample.js';
 import { dateKey, zonedParts, zonedToInstant } from '../../shared/time.js';
 import { setClockFormat } from '../../shared/format.js';
-import type { CalendarEvent, DisplayConfig, Photo, Sourced, SystemStats, Weather } from '../../shared/types.js';
+import type { CalendarEvent, DisplayConfig, Photo, Sourced, SystemStats, TodoList, Weather } from '../../shared/types.js';
 import { getJson } from './api.js';
 import { DEMO } from './demo.js';
+import { watchGamepads } from './gamepad.js';
+import { createGames } from './games.js';
 import { createDisplay } from './glass.js';
 
 export interface Ctx {
@@ -31,6 +33,8 @@ export interface Ctx {
   weather: Weather | null;
   events: CalendarEvent[];
   photos: Photo[];
+  /** Household lists (Todoist): groceries, chores. Empty when none are set up. */
+  lists: TodoList[];
   agenda: Agenda;
   phase: DayPhase;
   next: NextUp | null;
@@ -47,6 +51,7 @@ let config: DisplayConfig | null = null;
 let weather: Sourced<Weather> | null = null;
 let events: Sourced<CalendarEvent[]> | null = null;
 let photos: Sourced<Photo[]> | null = null;
+let lists: Sourced<TodoList[]> | null = null;
 const failing = new Set<string>();
 let offsetMs: number | null = null;
 
@@ -64,7 +69,8 @@ function now(tz: string): Date {
 }
 
 const stage = document.getElementById('stage')!;
-const display = createDisplay();
+// The ⚙ on the device card opens the phone-setup QR code (no server in the live demo).
+const display = createDisplay({ onSettings: DEMO ? null : () => void setupRequest('start') });
 stage.replaceChildren(display.element);
 
 /**
@@ -96,6 +102,7 @@ function draw(): void {
     weather: weather?.data ?? null,
     events: all,
     photos: photos?.data ?? [],
+    lists: lists?.data ?? [],
     agenda,
     phase,
     next: nextUp(agenda, t),
@@ -221,15 +228,27 @@ function setUpDemo(): void {
   document.body.classList.add('demo');
   if (params.get('clean') === '1') return; // for recordings: no badge
   stage.addEventListener('click', (e) => {
-    const key = e.clientX < window.innerWidth / 2 ? 'ArrowLeft' : 'ArrowRight';
-    window.dispatchEvent(new KeyboardEvent('keydown', { key }));
+    display.flick(e.clientX < window.innerWidth / 2 ? -1 : 1);
   });
   const badge = document.createElement('a');
   badge.className = 'demo-badge';
   badge.href = 'https://github.com/pm19nov/ourglass';
-  badge.textContent = 'Ourglass live demo · ← → or tap to switch screens · GitHub ↗';
+  badge.textContent = 'Ourglass live demo · tap to switch screens · arrows and Enter to explore · GitHub ↗';
   document.body.append(badge);
 }
+
+// A game controller (Xbox, PlayStation 4 or 5) works like the remote: D-pad or left stick, A for OK, B for Back.
+const pad = watchGamepads();
+// Games mode (GAMES=on): the Xbox / PS button opens the games shelf. While a game is on the TV, the page behind it
+// rests: the photo holds still and the controller is the game's.
+const games = createGames({
+  stage,
+  hint: (text, ms) => showRemoteHint(text, ms),
+  onPlaying: (playing) => {
+    display.pause(playing);
+    pad.suspend(playing);
+  },
+});
 
 let statsStarted = false;
 poll<DisplayConfig>('config', '/api/config', MINUTE, (c) => {
@@ -242,6 +261,7 @@ poll<DisplayConfig>('config', '/api/config', MINUTE, (c) => {
   seenVersion = c.serverVersion;
   setClockFormat(c.clock);
   config = c;
+  games.enable(c.games === true && !DEMO);
   if (c.systemStats !== 'off' && !statsStarted) {
     statsStarted = true;
     // Device stats (CPU, memory, temperature) update in place without a full render: a render replays the
@@ -308,9 +328,8 @@ function showSetup(status: SetupStatus): void {
 }
 if (!DEMO) poll<SetupStatus>('setup', '/api/setup', 10_000, showSetup, { timeoutMs: 5_000, redraw: false });
 
-// ---------- Change settings from the TV remote: OK, then OK again; Back closes ----------
+// ---------- Settings from the TV remote: ⚙ on the device card opens them (glass.ts); Back closes ----------
 
-let okArmedUntil = 0;
 let remoteHint: HTMLElement | null = null;
 let remoteHintTimer: number | undefined;
 
@@ -329,11 +348,6 @@ function showRemoteHint(text: string, ms: number): void {
   remoteHintTimer = window.setTimeout(() => hint.classList.remove('shown'), ms);
 }
 
-function hideRemoteHint(): void {
-  clearTimeout(remoteHintTimer);
-  remoteHint?.classList.remove('shown');
-}
-
 async function setupRequest(action: 'start' | 'stop'): Promise<void> {
   try {
     const res = await fetch(`/api/setup/${action}`, { method: 'POST', signal: AbortSignal.timeout(8_000), cache: 'no-store' });
@@ -346,26 +360,25 @@ async function setupRequest(action: 'start' | 'stop'): Promise<void> {
 }
 
 if (!DEMO) {
-  window.addEventListener('keydown', (e) => {
-    const action = setupKey(e.key, setupStatus, okArmedUntil, Date.now());
-    if (!action) return;
-    // The remote's Back is the browser's Back key: there's no page to go back to.
-    e.preventDefault();
-    if (action === 'arm') {
-      okArmedUntil = Date.now() + OK_AGAIN_MS;
-      showRemoteHint('Press OK again to change settings', OK_AGAIN_MS);
-    } else if (action === 'open') {
-      okArmedUntil = 0;
-      hideRemoteHint();
-      void setupRequest('start');
-    } else {
-      void setupRequest('stop');
-    }
-  });
+  // Capture phase: while the QR code shows, it gets the keys before the display does (glass.ts listens later).
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      const action = setupKey(e.key, setupStatus);
+      if (!action) return;
+      // The remote's Back is the browser's Back key: there's no page to go back to.
+      e.preventDefault();
+      e.stopPropagation();
+      if (action === 'close') void setupRequest('stop');
+    },
+    true,
+  );
 }
 
 poll<Sourced<Weather>>('weather', '/api/weather', 5 * MINUTE, (w) => (weather = w));
 poll<Sourced<CalendarEvent[]>>('events', '/api/events', 2 * MINUTE, (e) => (events = e));
+// The server refreshes Todoist every 2 minutes; asking each minute shows a change within about 3.
+poll<Sourced<TodoList[]>>('lists', '/api/lists', MINUTE, (l) => (lists = l));
 // The very first album sync downloads every photo, which can take a minute or two on the Pi.
 poll<Sourced<Photo[]>>('photos', '/api/photos', 5 * MINUTE, (p) => (photos = p), { timeoutMs: 3 * MINUTE });
 tickClock();

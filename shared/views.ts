@@ -13,7 +13,7 @@ export const FUTURE_MONTH_HOLD_MS = 2 * 60_000;
 export interface ManualChoice {
   view: ViewName;
   until: number;
-  /** Month screen only: months after the current one (0 = this month), paged with ▲ ▼. */
+  /** Month screen only: months after the current one (0 = this month), paged with ◀ ▶ on its title. */
   monthOffset?: number;
 }
 
@@ -74,8 +74,8 @@ export function parseHoursRange(value: string): { from: number; to: number } | n
 }
 
 /**
- * ▲ ▼ page the month screen. On the month screen they step a month back or ahead (this month to MONTHS_AHEAD);
- * from any other screen ▼ opens next month and ▲ this month. A future month holds for 2 minutes after the last press,
+ * Pages the month screen (◀ ▶ on its title). On the month screen it steps a month back or ahead (this month to
+ * MONTHS_AHEAD); from any other screen, ahead opens next month and back this month. A future month holds for 2 minutes after the last press,
  * this month for 5. A pinned view (?view=) stays pinned.
  */
 export function stepMonth(shown: ViewName, manual: ManualChoice | null, direction: 1 | -1, nowMs: number): ManualChoice {

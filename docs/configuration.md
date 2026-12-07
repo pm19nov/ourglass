@@ -17,8 +17,9 @@ After changing `.env`, restart the server: `systemctl --user restart ourglass` o
 ## The easy way: your phone
 
 While `LATITUDE`/`LONGITUDE` are empty (a fresh install), the screen shows a **QR code**. Scan it with a phone on the same
-Wi-Fi, fill in the page (city search, formats, people, calendars, photos) and save. Pressing OK twice on the TV remote
-(Enter twice on a keyboard), or `npm run setup`, shows the QR code again later, for 30 minutes; Back closes it. The page only ever writes the settings below, checks them exactly as startup does, and never shows
+Wi-Fi, fill in the page (city search, formats, people, calendars, photos) and save. Opening the device card with the TV remote
+(select the stats pill, OK, then OK on ⚙ Change settings; Enter on a keyboard), or `npm run setup`, shows the QR code
+again later, for 30 minutes; Back closes it. The page only ever writes the settings below, checks them exactly as startup does, and never shows
 saved passwords or links back.
 
 ## Required
@@ -36,6 +37,7 @@ saved passwords or links back.
 | `TEMPERATURE_UNIT` | `fahrenheit` | `fahrenheit` or `celsius` (`F`/`C` also work). |
 | `CLOCK_FORMAT` | `12h` | `12h` or `24h`. |
 | `WEEK_START` | `sunday` | First column of the month grid: `sunday` or `monday`. |
+| `WORLD_CLOCKS` | (none) | Up to 6 other time zones on the clock's full-screen card, e.g. `Mumbai=Asia/Kolkata, London=Europe/London`: each shows its time, “Tomorrow” when its date is ahead, and the difference (+10h 30m). A bare zone (`Europe/London`) uses its city name. |
 | `SYSTEM_STATS` | `on` | Device stats pill: `on`, `alerts` (only when the device is hot, low on power or low on memory), or `off`. At night, `on` behaves like `alerts`. |
 
 ## TV (Raspberry Pi, HDMI-CEC)
@@ -169,6 +171,30 @@ Use either source, or both. Each photo is:
 
 Both sources are checked every 10 minutes. New photos are shown first, and photos removed from the album or folder
 disappear from the screen.
+
+## Lists (Todoist)
+
+Shared lists such as groceries and chores, on the Home screen beside the clock. Each list shows up to five items
+("+N more" past that) and how many are left; a finished list says "All done ✨", and the pane hides when every list
+is empty. It is read-only: tick items off in the Todoist app and they leave the screen within about three minutes.
+
+| Variable | Default | |
+|---|---|---|
+| `TODOIST_API_TOKEN` | *(none)* | Todoist on the web (not the phone app) → **Settings → Integrations → Developer → API token**. Works on the free Beginner plan. **A secret:** it can read and change everything in that Todoist account; Ourglass only ever reads. Not the calendar ("iCal") link on the same page: that one only has dated tasks. |
+| `TODOIST_LISTS` | *(every shared project)* | Which lists, in order: `Home` (each section of the project is a list) or `Home/Grocery` (one section), comma-separated. Emoji and case don't matter (`home` finds "Home 🏡"). A name that matches nothing is logged once and skipped. |
+
+Subtasks are left out, and so are checked items. Up to three lists fit side by side.
+
+## Games mode
+
+Retro games on the TV with an Xbox or PlayStation controller: the controller's Xbox / PS button opens the games shelf.
+Off by default. Setup, adding games and pairing controllers: [games.md](games.md).
+
+| Setting | Default | |
+|---|---|---|
+| `GAMES` | `off` | `on` shows the games shelf, and makes the installer add RetroArch and the consoles' emulators (about 0.5 GB on disk; nothing in memory until a game runs). |
+| `GAMES_DIR` | `<DATA_DIR>/games` | Where the game files are (sub-folders are fine). |
+| `GAMES_AUDIO_DEVICE` | *(the TV's HDMI port)* | The ALSA device for game sound, e.g. `hdmi:CARD=vc4hdmi1,DEV=0`. Only needed if sound goes to the wrong place. |
 
 ## Screens
 

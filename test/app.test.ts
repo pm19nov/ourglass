@@ -115,7 +115,9 @@ describe('API', () => {
       clock: '12h',
       weekStart: 0,
       systemStats: 'on',
+      worldClocks: [],
       night: { from: 1350, to: 390 },
+      games: false,
     });
     await app.inject('/api/weather');
     const health = (await app.inject('/api/health')).json();
@@ -278,5 +280,17 @@ describe('loadConfig', () => {
 
   it('lists every problem at once', () => {
     expect(() => loadConfig({ LATITUDE: '200', TIMEZONE: 'Mars/Olympus' })).toThrow(/LATITUDE[\s\S]*LONGITUDE[\s\S]*TIMEZONE/);
+  });
+});
+
+describe('/api/lists', () => {
+  it('answers with no lists (not an error) when Todoist is not set up', async () => {
+    const app = await make(async () => weather);
+    const res = await app.inject({ url: '/api/lists' });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.json()).toMatchObject({ data: [], stale: false, source: 'lists' });
+    const health = (await app.inject({ url: '/api/health' })).json();
+    expect(health.sources.map((s: { name: string }) => s.name)).not.toContain('lists: Todoist');
   });
 });

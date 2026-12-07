@@ -36,6 +36,16 @@ describe('watchdog', () => {
     expect(actions.filter((a) => a === 'restart-server')).toHaveLength(1); // 2 minutes apart at most
   });
 
+  it('leaves the browser alone while a game is on the TV, and goes back to the usual rules after', () => {
+    const gaming = (seen: number): HealthSnapshot => ({ ...healthy(seen), game: { playing: true } });
+    expect(run([gaming(60), gaming(200), gaming(400)])).toEqual(['none', 'none', 'none']);
+    expect(run([gaming(400), { ...healthy(415), game: { playing: false } }])).toEqual(['none', 'restart-kiosk']);
+  });
+
+  it('still restarts a server that stops answering during a game', () => {
+    expect(run([null, null, null])).toEqual(['none', 'none', 'restart-server']);
+  });
+
   it('restarts the browser when the display goes silent', () => {
     expect(run([healthy(60), healthy(95)])).toEqual(['none', 'restart-kiosk']);
   });

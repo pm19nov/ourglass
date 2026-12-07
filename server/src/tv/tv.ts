@@ -13,6 +13,11 @@ export interface TvManagerOptions {
   now?: () => number;
   /** For tests: how long to wait between start-up wake attempts. */
   retryMs?: number;
+  /**
+   * Something is using the TV right now (a game in Games mode): a scheduled "off" waits until it ends, then happens,
+   * so a late game neither gets cut off nor leaves the TV on all night.
+   */
+  busy?: () => boolean;
 }
 
 /** After a reboot the TV may take a while to accept commands: keep trying for this long. */
@@ -23,6 +28,8 @@ export class TvManager {
   private timer: ReturnType<typeof setInterval> | null = null;
   private lastAction: { action: 'on' | 'off'; at: string; ok: boolean } | null = null;
   private stopped = false;
+  /** A scheduled "off" that came due while the TV was busy. */
+  private offPending = false;
 
   constructor(private readonly opts: TvManagerOptions) {}
 
@@ -50,7 +57,13 @@ export class TvManager {
   async tick(): Promise<void> {
     const r = tvAction(new Date(this.opts.now?.() ?? Date.now()), this.opts.timezone, this.opts.schedule, this.state);
     this.state = r.state;
-    if (r.action) await this.act(r.action);
+    if (r.action === 'on') this.offPending = false;
+    if (r.action === 'off') this.offPending = true;
+    else if (r.action) await this.act(r.action);
+    if (this.offPending && !this.opts.busy?.()) {
+      this.offPending = false;
+      await this.act('off');
+    } else if (r.action === 'off') this.opts.log?.('tv: off is due, waiting for the game to end');
   }
 
   /** Wakes the TV, retrying while it re-announces itself (after a reboot); stops once it reports "on". */

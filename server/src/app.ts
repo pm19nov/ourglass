@@ -3,10 +3,13 @@ import path from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, LogController } from 'fastify';
 import { z } from 'zod';
-import type { CalendarEvent, DisplayConfig, Photo, Sourced, SystemStats, Weather } from '../../shared/types.js';
+import type { CalendarEvent, DisplayConfig, Photo, Sourced, SystemStats, TodoList, Weather } from '../../shared/types.js';
 import { type CachedSource, SourceUnavailableError } from './cache.js';
 import { mergeEvents, withoutNotesIf } from './calendar/household.js';
 import type { Config } from './config.js';
+import type { GameLauncher } from './games/launcher.js';
+import type { GameLibrary } from './games/library.js';
+import { registerGameRoutes } from './games/routes.js';
 import type { StoredPhoto } from './photos/library.js';
 import { currentRelease } from './release.js';
 import { registerSetupRoutes } from './setup/routes.js';
@@ -18,6 +21,8 @@ export interface Sources {
   /** iCloud (or sample data) plus one source per calendar link; each caches and fails independently. */
   events: CachedSource<CalendarEvent[]>[];
   photos: CachedSource<StoredPhoto[]>;
+  /** Household lists (Todoist); absent when no token is set. */
+  lists?: CachedSource<TodoList[]>;
 }
 
 export interface AppOptions {
@@ -29,6 +34,8 @@ export interface AppOptions {
   setup?: SetupManager;
   /** TV control status for /api/health (null when switched off). */
   tv?: () => unknown;
+  /** Games mode (GAMES=on). */
+  games?: { library: GameLibrary; launcher: GameLauncher };
   logger?: boolean | { level: string };
 }
 
@@ -44,7 +51,7 @@ const heartbeatSchema = z.object({
 });
 type Heartbeat = z.infer<typeof heartbeatSchema>;
 
-export async function buildApp({ config, sources, system, setup, tv, logger = false }: AppOptions): Promise<FastifyInstance> {
+export async function buildApp({ config, sources, system, setup, tv, games, logger = false }: AppOptions): Promise<FastifyInstance> {
   // Routine polling (the display asks every few seconds) isn't logged: on a Pi that would be ~30k journal lines a
   // day. Errors and warnings still are.
   const app = Fastify({ logger, logController: quietRequests() });
@@ -79,6 +86,7 @@ export async function buildApp({ config, sources, system, setup, tv, logger = fa
     views: config.views,
     ...config.display,
     night: config.night,
+    games: games !== undefined,
     serverVersion: String(startedAt),
   }));
 
@@ -108,6 +116,11 @@ export async function buildApp({ config, sources, system, setup, tv, logger = fa
     };
   });
 
+  // No lists configured is not an error: the display just shows no list pane.
+  app.get('/api/lists', async (): Promise<Sourced<TodoList[]>> =>
+    sources.lists ? sources.lists.get() : { data: [], fetchedAt: new Date(startedAt).toISOString(), stale: false, source: 'lists' },
+  );
+
   mkdirSync(config.photos.dir, { recursive: true });
   // Photo files are named by their iCloud id and never change, so browsers may cache them.
   // Only *.jpg directly in the folder is reachable; nothing else in the data directory is served.
@@ -128,11 +141,17 @@ export async function buildApp({ config, sources, system, setup, tv, logger = fa
 
   const display = registerHeartbeat(app);
   if (setup) registerSetupRoutes(app, setup);
+  if (games) registerGameRoutes(app, games.library, games.launcher);
 
   // `ok` is about data (false while offline with nothing cached); the watchdog only needs this to answer,
   // plus `display.lastSeenSecondsAgo` to know the screen is still drawing.
   app.get('/api/health', async () => {
-    const statuses = [sources.weather.status(), ...sources.events.map((s) => s.status()), sources.photos.status()];
+    const statuses = [
+      sources.weather.status(),
+      ...sources.events.map((s) => s.status()),
+      sources.photos.status(),
+      ...(sources.lists ? [sources.lists.status()] : []),
+    ];
     return {
       ok: statuses.every((s) => s.fetchedAt !== null),
       release,
@@ -141,6 +160,8 @@ export async function buildApp({ config, sources, system, setup, tv, logger = fa
       display: display(),
       system: system ? await system.current() : null,
       tv: tv ? tv() : null,
+      // While a game is on the TV the watchdog leaves the browser alone (a restart would put it over the game).
+      game: games ? { playing: games.launcher.busy(), title: games.launcher.status().playing?.title ?? null } : null,
       sources: statuses,
     };
   });

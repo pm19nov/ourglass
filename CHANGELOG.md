@@ -4,6 +4,39 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 
 ## [Unreleased]
 
+## [0.3.0] – 2026-12-07
+
+### Added
+- **Shared lists from Todoist on the Home screen:** groceries, chores or any shared project, side by side beside the
+  clock, with an emoji per item (🥛 Milk, 🧺 Laundry) and how many are left. Up to five items each, then "+N more";
+  "All done ✨" when a list is empty. Read-only: tick things off in the Todoist app. Set `TODOIST_API_TOKEN` (works on
+  the free plan) and optionally `TODOIST_LISTS`. Cached offline like every other source.
+- **Everything opens from the TV remote:** any arrow highlights what is on screen and moves between things; OK opens
+  it full screen with more detail (the 12-hour and 7-day forecast with sunrise and sunset, an event with its notes and
+  place, a whole day, a whole list, the device's health); ◀ ▶ step to the next one and ▲ ▼ scroll; Back closes.
+  Works on a laptop with Enter and Esc. Read-only: lists are still ticked off in Todoist.
+- **A screen carousel:** screens slide in from the side. Push past the edge of a screen, or go ▼ to the page dots and
+  flick ◀ ▶, to move between Home, Week and Month; ◀ ▶ on the month title change month.
+
+- **World clocks:** `WORLD_CLOCKS=Mumbai=Asia/Kolkata, London=Europe/London` adds those times to the clock's
+  full-screen card, with "Tomorrow" when their date is ahead and the difference (+10h 30m). Up to six.
+
+- **A game controller works as the remote:** an Xbox, PlayStation 4 or PlayStation 5 controller. The D-pad or left
+  stick move (hold to repeat), A opens and B goes back, everywhere the TV remote works. Pair it over Bluetooth once
+  (docs/games.md); it reconnects when switched on. The page reads the controllers only while one is connected, and
+  every connected controller works (a second one left on never gets in the way). A PlayStation touchpad doesn't
+  move a mouse pointer on the TV.
+- **Games mode** (`GAMES=on`): 90s console games on the TV (NES, SNES, Mega Drive / Genesis, Game Boy / Advance),
+  played with RetroArch. The controller's Xbox / PS button opens a shelf of the games in `GAMES_DIR` with their
+  covers; A plays. Your place is saved whenever a game ends and picked up next time; the Xbox / PS button opens the
+  game's menu and View + Menu quits back to the calendar. A game ends by itself (saved) when no controller is
+  connected for 2 minutes or nobody presses anything for 20, so a PlayStation controller left on can't keep it going.
+  Each game runs as its own service with a memory ceiling; the watchdog and the TV's evening switch-off wait for it.
+  Costs nothing until a game starts. See docs/games.md.
+
+### Changed
+- **Settings open from ⚙ on the device card** (select the stats pill, OK, then OK) instead of pressing OK twice.
+
 ## [0.2.0] – 2026-11-30
 
 ### Added

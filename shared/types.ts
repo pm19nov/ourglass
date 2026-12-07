@@ -1,5 +1,7 @@
 /** Data shapes shared by the server and the display. */
 
+import type { WorldClock } from './worldClock.js';
+
 /** `kids` is the children's colour (daycare, school, their appointments), named by NAME_KIDS. */
 export type Person = 'you' | 'partner' | 'kids' | 'family';
 export const PEOPLE: readonly Person[] = ['you', 'partner', 'kids', 'family'];
@@ -86,6 +88,19 @@ export interface Photo {
   focusY: number;
 }
 
+/** One unchecked item on a household list (a Todoist task). Read-only: items are ticked off in the Todoist app. */
+export interface TodoItem {
+  id: string;
+  title: string;
+}
+
+/** A household list: a Todoist section ("Grocery") or a project without sections. Items in Todoist's order. */
+export interface TodoList {
+  id: string;
+  name: string;
+  items: TodoItem[];
+}
+
 export type ViewName = 'today' | 'week' | 'month' | 'ambient';
 
 /** When each view is shown. Times are minutes after midnight in the household zone. */
@@ -111,6 +126,10 @@ export interface DisplayConfig {
   night: { from: number; to: number };
   /** System stats pill: always, only when something needs attention (heat, low power, memory), or never. */
   systemStats: SystemStatsMode;
+  /** Other time zones (WORLD_CLOCKS), shown on the clock's full-screen card. */
+  worldClocks: WorldClock[];
+  /** Games mode is on (GAMES=on): the controller's Xbox / PS button opens the games shelf. */
+  games: boolean;
   /** Changes on every server start; the display reloads itself when it changes (new code or settings). */
   serverVersion: string;
 }

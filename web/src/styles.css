@@ -208,8 +208,8 @@ body {
   visibility: hidden;
   transition:
     opacity 0.7s ease,
-    transform 0.7s ease,
-    visibility 0s linear 0.7s;
+    transform 0.8s cubic-bezier(0.22, 0.8, 0.24, 1),
+    visibility 0s linear 0.8s;
 }
 .g-scene.active {
   opacity: 1;
@@ -217,7 +217,67 @@ body {
   visibility: visible;
   transition:
     opacity 0.7s ease,
-    transform 0.7s ease;
+    transform 0.8s cubic-bezier(0.22, 0.8, 0.24, 1);
+}
+/*
+ * Carousel: the glass slides a screen's width over the still photo, once per switch (transform and opacity only).
+ * The incoming screen starts at the side it comes from with no transition, then glides to the middle.
+ */
+.g-scene.from-right,
+.g-scene.from-left {
+  transition: none;
+}
+.g-scene.from-right {
+  transform: translateX(1920px);
+}
+.g-scene.from-left {
+  transform: translateX(-1920px);
+}
+.g-scene.to-left {
+  transform: translateX(-1920px);
+}
+.g-scene.to-right {
+  transform: translateX(1920px);
+}
+/* A slid-in screen arrives whole: no pane-by-pane spring on top of the slide. */
+.g-scene.active.slide .g-pane {
+  animation: none;
+}
+
+/* ---------- Page dots: which screen this is ---------- */
+.g-pages {
+  position: absolute;
+  left: 50%;
+  bottom: 22px;
+  z-index: 4;
+  display: flex;
+  gap: 10px;
+  padding: 9px 14px;
+  border-radius: 99px;
+  background: rgba(10, 12, 20, 0.45);
+  opacity: 0;
+  transform: translate(-50%, 8px);
+  transition:
+    opacity 0.5s ease,
+    transform 0.5s ease;
+}
+.g-pages.shown,
+.selecting .g-pages {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.detail-open .g-pages {
+  opacity: 0;
+}
+.g-page {
+  width: 10px;
+  height: 10px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.4);
+}
+.g-page.on {
+  width: 28px;
+  background: rgba(255, 255, 255, 0.95);
 }
 .g-scene.active .g-pane {
   animation: pop 0.9s var(--spring) both;
@@ -717,8 +777,7 @@ body {
 }
 .g-month-nav {
   display: inline-flex;
-  flex-direction: column;
-  gap: 6px;
+  gap: 14px;
   margin-left: 22px;
   vertical-align: middle;
   font-size: 18px;
@@ -926,6 +985,105 @@ body {
   }
 }
 
+/* ---------- Home: household lists (Todoist), top left under the stats pill ---------- */
+.g-lists {
+  left: var(--edge);
+  top: 140px;
+  padding: 24px 36px 22px;
+}
+/* With no stats pill above it, the pane moves up into the corner. */
+.view-today:not(:has(.g-sys:not(.hidden))) .g-lists {
+  top: 64px;
+}
+.g-scene.active .g-pane:nth-child(4) {
+  animation-delay: 0.36s;
+}
+.g-lists .g-content {
+  display: flex;
+  gap: 44px;
+}
+.g-list {
+  /* Each column as wide as its longest item, within limits: a short list gives its room to a long one. */
+  min-width: 240px;
+  max-width: 460px;
+}
+/* Three lists side by side: narrower columns, so the pane stays clear of the week strip at the top right. */
+.g-lists .g-content:has(.g-list:nth-child(3)) .g-list {
+  min-width: 200px;
+  max-width: 300px;
+}
+.g-list-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.g-list-emoji {
+  font-size: 30px;
+  line-height: 1;
+}
+.g-list-name {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.g-list-count {
+  font-size: 20px;
+  font-weight: 600;
+  min-width: 34px;
+  padding: 2px 10px;
+  border-radius: 99px;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.16);
+}
+.g-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 0;
+  font-size: 30px;
+  font-weight: 500;
+}
+.g-item + .g-item {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.g-item-emoji {
+  width: 38px;
+  flex-shrink: 0;
+  text-align: center;
+  font-size: 28px;
+}
+.g-item-dot {
+  width: 12px;
+  height: 12px;
+  margin: 0 13px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--family);
+  box-shadow: 0 0 10px var(--family);
+}
+/* One line each: the list stays short enough to clear the clock below it. */
+.g-item-title {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.g-item.more,
+.g-item.done {
+  font-size: 24px;
+  font-weight: 500;
+  opacity: 0.7;
+}
+.g-item.done {
+  opacity: 0.8;
+}
+
 /* ---------- Device stats: a small pill in whichever corner the scene leaves free ---------- */
 .g-sys {
   top: 64px;
@@ -990,10 +1148,10 @@ body.demo {
   background: #000;
 }
 .demo-badge {
+  /* Bottom right: the page dots sit bottom centre. */
   position: fixed;
-  left: 50%;
+  right: 16px;
   bottom: 12px;
-  transform: translateX(-50%);
   z-index: 10;
   font: 500 13px/1 var(--sans);
   color: #fff;
@@ -1067,7 +1225,7 @@ body.demo {
   opacity: 0.6;
 }
 
-/* "Press OK again to change settings": a pill that fades in for a few seconds (opacity and transform only). */
+/* A short message at the bottom ("Couldn’t open settings…"), faded in for a few seconds (opacity and transform only). */
 .remote-hint {
   position: absolute;
   left: 50%;
@@ -1093,4 +1251,578 @@ body.demo {
 .remote-hint.shown {
   opacity: 1;
   transform: translate(-50%, 0);
+}
+
+/*
+ * ---------- The TV remote: selecting (OK) and full-screen cards ----------
+ * A bright rim on what's selected; it moves instantly, nothing loops. A card opens over the dimmed screen with
+ * one fade and a small spring (opacity and transform only), and is emptied by glass.ts when closed.
+ */
+.is-focus {
+  outline: 4px solid rgba(255, 255, 255, 0.92);
+  outline-offset: 6px;
+}
+.g-row.is-focus,
+.g-list.is-focus,
+.g-count.is-focus,
+.g-col-head.is-focus {
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.1);
+}
+.g-month-title.is-focus {
+  border-radius: 18px;
+  outline-offset: 8px;
+}
+.g-month-title.is-focus .g-month-nav {
+  opacity: 1;
+}
+/* The page dots as a control: a little larger while selected, so ◀ ▶ clearly act on them. */
+.g-pages.is-focus {
+  outline-offset: 4px;
+  transform: translate(-50%, 0) scale(1.25);
+}
+.g-day.is-focus {
+  outline-offset: 4px;
+}
+.g-cell.is-focus {
+  outline-offset: 3px;
+  background: rgba(255, 255, 255, 0.16);
+}
+.g-sys-gear {
+  font-size: 24px;
+  line-height: 1;
+}
+
+.detail-open .g-scene.active,
+.detail-open .g-sys:not(.hidden) {
+  opacity: 0.12;
+}
+.g-card {
+  left: 120px;
+  right: 120px;
+  top: 72px;
+  bottom: 72px;
+  z-index: 5;
+  opacity: 0;
+  transform: translateY(24px) scale(0.96);
+  visibility: hidden;
+  transition:
+    opacity 0.35s ease,
+    transform 0.5s var(--spring),
+    visibility 0s linear 0.5s;
+}
+.g-card.open {
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+  transition:
+    opacity 0.35s ease,
+    transform 0.5s var(--spring);
+}
+.g-card .g-content {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 56px 72px 32px;
+}
+.d-viewport {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.d-body {
+  transition: transform 0.35s ease;
+}
+.d-keys {
+  display: flex;
+  justify-content: flex-end;
+  gap: 40px;
+  padding-top: 20px;
+  font-size: 22px;
+  opacity: 0.6;
+}
+.d-key-k {
+  margin-right: 10px;
+  padding: 3px 12px;
+  border-radius: 10px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.16);
+}
+.d-title {
+  font-size: 64px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+.d-sub {
+  font-size: 30px;
+  opacity: 0.7;
+  margin-top: 6px;
+}
+.d-k {
+  display: block;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  opacity: 0.6;
+  margin-bottom: 4px;
+}
+.d-lo {
+  margin-left: 10px;
+  opacity: 0.55;
+}
+.d-rain {
+  font-size: 20px;
+  color: #9ccfff;
+}
+.d-empty {
+  font-size: 40px;
+  opacity: 0.8;
+  margin-top: 40px;
+}
+.d-foot {
+  font-size: 24px;
+  opacity: 0.55;
+  margin-top: 36px;
+}
+.d-badge {
+  width: 120px;
+  height: 120px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 64px;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 0 0 3px var(--tone);
+}
+
+/* Weather */
+.d-wx-now {
+  display: flex;
+  align-items: center;
+  gap: 40px;
+}
+.d-wx-temp {
+  font-size: 150px;
+  font-weight: 200;
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+.d-wx-unit {
+  font-size: 48px;
+  font-weight: 300;
+  opacity: 0.75;
+  margin-left: 6px;
+}
+.d-wx-label {
+  font-size: 46px;
+  font-weight: 500;
+}
+.d-wx-place {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 30px;
+  opacity: 0.85;
+  margin-top: 6px;
+}
+.d-wx-place svg {
+  width: 22px;
+  height: 22px;
+}
+.d-wx-range {
+  font-size: 30px;
+  opacity: 0.8;
+  margin-top: 6px;
+}
+.d-wx-sun {
+  margin-left: auto;
+  display: flex;
+  gap: 48px;
+  font-size: 32px;
+}
+/* World clocks (WORLD_CLOCKS) at the foot of the clock's card. */
+.d-clocks {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 8px;
+  margin-top: 40px;
+  padding: 24px 32px;
+  border-radius: 28px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.d-clock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.d-clock-time {
+  font-size: 64px;
+  font-weight: 300;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+.d-clock-ampm {
+  margin-left: 8px;
+  font-size: 26px;
+  font-weight: 500;
+  opacity: 0.7;
+}
+.d-clock-note {
+  font-size: 24px;
+  opacity: 0.65;
+}
+.d-strip {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 8px;
+  margin-top: 40px;
+  padding: 22px 16px;
+  border-radius: 28px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.d-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.d-cell-k {
+  font-size: 22px;
+  opacity: 0.7;
+  white-space: nowrap;
+}
+.d-cell-v {
+  font-size: 32px;
+  font-weight: 500;
+}
+
+/* An event */
+.d-event-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 36px;
+}
+.d-event-text {
+  min-width: 0;
+}
+.d-when {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 20px;
+  font-size: 34px;
+  opacity: 0.9;
+  margin-top: 14px;
+}
+.d-pill {
+  font-size: 26px;
+  font-weight: 600;
+  padding: 4px 16px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.16);
+}
+.d-pill.soon {
+  background: rgba(255, 255, 255, 0.92);
+  color: #111;
+}
+.d-line {
+  font-size: 34px;
+  margin-top: 40px;
+}
+.d-notes {
+  font-size: 32px;
+  line-height: 1.4;
+  white-space: pre-line;
+  opacity: 0.85;
+  margin-top: 24px;
+  max-width: 1300px;
+}
+.d-who {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 28px;
+  opacity: 0.85;
+  margin-top: 40px;
+}
+
+/* A day */
+.d-day-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 24px;
+}
+.d-day-wx {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: 40px;
+}
+.d-row {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  padding: 16px 0;
+  font-size: 38px;
+}
+.d-row + .d-row {
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+.d-row .d-badge {
+  width: 72px;
+  height: 72px;
+  font-size: 38px;
+  box-shadow: inset 0 0 0 2.5px var(--tone);
+}
+.d-row-main {
+  flex: 1;
+  min-width: 0;
+}
+.d-row-title {
+  font-weight: 500;
+}
+.d-row-sub {
+  font-size: 26px;
+  opacity: 0.7;
+  margin-top: 4px;
+}
+.d-row-when {
+  font-size: 30px;
+  opacity: 0.8;
+  white-space: nowrap;
+}
+.d-row.ended {
+  opacity: 0.5;
+}
+
+/* A list */
+.d-list-head {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+.d-list-emoji {
+  font-size: 64px;
+  line-height: 1;
+}
+.d-count {
+  font-size: 30px;
+  font-weight: 600;
+  padding: 4px 18px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.16);
+}
+.d-items {
+  column-width: 420px;
+  column-gap: 64px;
+  margin-top: 32px;
+}
+.d-item {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 12px 0;
+  font-size: 38px;
+  font-weight: 500;
+  break-inside: avoid;
+}
+.d-item-emoji {
+  width: 52px;
+  flex-shrink: 0;
+  text-align: center;
+  font-size: 36px;
+}
+
+/* The device */
+.d-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24px;
+  margin-top: 40px;
+}
+.d-stat {
+  padding: 26px 30px;
+  border-radius: 28px;
+  background: rgba(255, 255, 255, 0.06);
+}
+.d-stat-v {
+  display: block;
+  font-size: 46px;
+  font-weight: 500;
+}
+.d-stat.lvl-warn .d-stat-v {
+  color: #ffd27a;
+}
+.d-stat.lvl-alert .d-stat-v {
+  color: #ff8a7a;
+}
+.d-action {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  margin-top: 48px;
+}
+.d-action-btn {
+  font-size: 34px;
+  font-weight: 600;
+  padding: 18px 36px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #111;
+}
+.d-action-hint {
+  font-size: 24px;
+  opacity: 0.6;
+}
+
+/*
+ * ---------- Games mode: the shelf (web/src/games.ts) ----------
+ * A full-screen layer over the calendar, opened with the controller's Xbox / PS button. Dark and solid (no blur: the
+ * Pi can't afford it); it fades in once, the shelf slides with a transform and the highlighted game grows a little.
+ * Only the rows around the highlight exist in the page.
+ */
+.gm-root {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  color: #fff;
+  /* Solid: the calendar behind isn't drawn through it (less for the GPU to blend, and a calm, clean shelf). */
+  background: radial-gradient(ellipse at 50% 0%, #28344e, #06080c 70%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+}
+.gm-root.open {
+  opacity: 1;
+}
+.gm-head {
+  position: absolute;
+  top: 64px;
+  left: 192px;
+  right: 192px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.gm-title {
+  font-size: 64px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.gm-keys {
+  display: flex;
+  gap: 40px;
+  font-size: 26px;
+  opacity: 0.7;
+}
+.gm-shelf {
+  position: absolute;
+  top: 218px;
+  left: 192px;
+  /* Five tiles (1536 px) plus room on every side for the highlighted tile to grow and show its outline. */
+  width: calc(1536px + 2 * 32px);
+  bottom: 0;
+  overflow: hidden;
+  padding: 32px;
+  margin: -32px;
+}
+.gm-track {
+  position: relative;
+  transition: transform 0.45s var(--spring);
+}
+.gm-tile {
+  position: absolute;
+  width: 272px;
+  height: 362px;
+  border-radius: 26px;
+  overflow: hidden;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.04) 60%);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.25),
+    inset 0 0 0 1.5px rgba(255, 255, 255, 0.1);
+  transition:
+    transform 0.3s var(--spring),
+    opacity 0.3s ease;
+  opacity: 0.72;
+}
+.gm-tile.on {
+  opacity: 1;
+  transform: scale(1.07);
+  outline: 4px solid rgba(255, 255, 255, 0.92);
+  outline-offset: 6px;
+}
+.gm-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.gm-blank {
+  position: absolute;
+  inset: 0 0 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 110px;
+}
+.gm-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 44px 22px 20px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.82), rgba(0, 0, 0, 0.55) 60%, transparent);
+}
+.gm-name {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.15;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.gm-system {
+  margin-top: 6px;
+  font-size: 20px;
+  opacity: 0.7;
+}
+.gm-empty,
+.gm-now {
+  position: absolute;
+  inset: 0;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.gm-root.is-empty:not(.playing) .gm-empty,
+.gm-root.playing .gm-now {
+  display: flex;
+}
+.gm-root.playing .gm-shelf,
+.gm-root.playing .gm-head {
+  display: none;
+}
+.gm-empty-icon {
+  font-size: 140px;
+}
+.gm-empty-title,
+.gm-now-title {
+  margin-top: 24px;
+  font-size: 60px;
+  font-weight: 600;
+}
+.gm-empty-sub {
+  margin-top: 14px;
+  font-size: 32px;
+  opacity: 0.65;
 }

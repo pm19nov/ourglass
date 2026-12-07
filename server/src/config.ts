@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { DEFAULT_NIGHT } from '../../shared/brief.js';
 import { parseClockTime, type TvSchedule } from '../../shared/tvSchedule.js';
 import { parseHoursRange, parseRotation } from '../../shared/views.js';
+import { parseWorldClocks, type WorldClock } from '../../shared/worldClock.js';
 import type { ClockFormat, SystemStatsMode, TemperatureUnit, ViewSchedule, WeekStart } from '../../shared/types.js';
 import { type Feed, parseFeeds } from './calendar/feeds.js';
 
@@ -122,7 +123,25 @@ const schema = z
     CLOCK_FORMAT: choice<ClockFormat>('CLOCK_FORMAT', { '12h': '12h', '12': '12h', '24h': '24h', '24': '24h' }, '12h'),
     WEEK_START: choice<WeekStart>('WEEK_START', { sunday: 0, sun: 0, monday: 1, mon: 1 }, 0),
     SYSTEM_STATS: choice<SystemStatsMode>('SYSTEM_STATS', { on: 'on', alerts: 'alerts', off: 'off' }, 'on'),
+    WORLD_CLOCKS: z
+      .string()
+      .default('')
+      .transform((v, ctx) => {
+        try {
+          return parseWorldClocks(v, isValidTimeZone);
+        } catch (err) {
+          ctx.addIssue({ code: 'custom', message: (err as Error).message });
+          return z.NEVER;
+        }
+      }),
     PHOTOS_FOLDER: optionalText,
+    TODOIST_API_TOKEN: optionalText.pipe(
+      z
+        .string()
+        .regex(/^[A-Za-z0-9_-]{20,100}$/, 'Must be the API token (not a link) from Todoist → Settings → Integrations → Developer')
+        .optional(),
+    ),
+    TODOIST_LISTS: list,
     TV_CONTROL: choice<'on' | 'off'>('TV_CONTROL', { on: 'on', off: 'off' }, 'on'),
     TV_ON_AT: z
       .string()
@@ -132,6 +151,15 @@ const schema = z
       .string()
       .default('22:30')
       .transform((v, ctx) => clock(v, ctx)),
+    GAMES: choice<'on' | 'off'>('GAMES', { on: 'on', off: 'off' }, 'off'),
+    GAMES_DIR: optionalText,
+    // An ALSA device name, e.g. hdmi:CARD=vc4hdmi1,DEV=0; empty = the HDMI port the TV is on.
+    GAMES_AUDIO_DEVICE: optionalText.pipe(
+      z
+        .string()
+        .regex(/^[A-Za-z0-9_:=,.-]{1,80}$/, 'Must be an ALSA device name, e.g. hdmi:CARD=vc4hdmi0,DEV=0')
+        .optional(),
+    ),
     CALDAV_URL: z.string().url().default('https://caldav.icloud.com/'),
     PHOTO_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(3600).default(30),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
@@ -169,7 +197,14 @@ export interface Config {
   locationName: string;
   timezone: string;
   names: { you: string; partner: string; kids: string; family: string };
-  display: { temperatureUnit: TemperatureUnit; clock: ClockFormat; weekStart: WeekStart; systemStats: SystemStatsMode };
+  display: {
+    temperatureUnit: TemperatureUnit;
+    clock: ClockFormat;
+    weekStart: WeekStart;
+    systemStats: SystemStatsMode;
+    /** WORLD_CLOCKS: other time zones on the clock's full-screen card. */
+    worldClocks: WorldClock[];
+  };
   /** Switching the TV on and off over HDMI-CEC (Raspberry Pi; ignored where there is no CEC). */
   tv: { control: boolean; schedule: TvSchedule };
   /** Night mode hours: from TV off to TV on when Ourglass controls the TV, else 22:00–05:00. */
@@ -194,7 +229,26 @@ export interface Config {
     /** Show each event's notes (EVENT_NOTES). Off: notes never leave the server. */
     notes: boolean;
   };
+  /** Household lists from Todoist on the Home screen; null token = no lists. */
+  lists: {
+    /** Todoist API token (secret). Used only for reading. */
+    todoistToken: string | null;
+    /** TODOIST_LISTS: "Project" or "Project/Section" entries; empty = every shared project. */
+    todoist: string[];
+  };
   views: ViewSchedule;
+  /** Games mode (GAMES=on): retro games on the TV with a game controller, played with RetroArch. */
+  games: {
+    enabled: boolean;
+    /** Where the game files are (GAMES_DIR, default <DATA_DIR>/games). */
+    dir: string;
+    /** RetroArch's configuration, the running session, battery saves and resume points. */
+    stateDir: string;
+    /** Resized covers. */
+    coverCacheDir: string;
+    /** GAMES_AUDIO_DEVICE; null = the TV's HDMI port. */
+    audioDevice: string | null;
+  };
   logLevel: string;
 }
 
@@ -218,7 +272,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     names: { you: e.NAME_YOU, partner: e.NAME_PARTNER, kids: e.NAME_KIDS, family: e.NAME_FAMILY },
     tv: { control: e.TV_CONTROL === 'on', schedule: { onAt: e.TV_ON_AT, offAt: e.TV_OFF_AT } },
     night: e.TV_CONTROL === 'on' && e.TV_OFF_AT !== null ? { from: e.TV_OFF_AT, to: e.TV_ON_AT ?? DEFAULT_NIGHT.to } : DEFAULT_NIGHT,
-    display: { temperatureUnit: e.TEMPERATURE_UNIT, clock: e.CLOCK_FORMAT, weekStart: e.WEEK_START, systemStats: e.SYSTEM_STATS },
+    display: {
+      temperatureUnit: e.TEMPERATURE_UNIT,
+      clock: e.CLOCK_FORMAT,
+      weekStart: e.WEEK_START,
+      systemStats: e.SYSTEM_STATS,
+      worldClocks: e.WORLD_CLOCKS,
+    },
     calendar: {
       serverUrl: e.CALDAV_URL,
       accounts: [
@@ -236,6 +296,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       feeds: parseFeeds(env),
       notes: e.EVENT_NOTES === 'on',
     },
+    lists: { todoistToken: e.TODOIST_API_TOKEN ?? null, todoist: e.TODOIST_LISTS },
     views: {
       week: e.VIEW_WEEK_HOURS,
       rotation: e.VIEW_ROTATION,
@@ -245,6 +306,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       folder: e.PHOTOS_FOLDER ? path.resolve(e.PHOTOS_FOLDER) : null,
       intervalSeconds: e.PHOTO_INTERVAL_SECONDS,
       dir: path.resolve(e.DATA_DIR, 'photos'),
+    },
+    games: {
+      enabled: e.GAMES === 'on',
+      dir: path.resolve(e.GAMES_DIR ?? path.join(e.DATA_DIR, 'games')),
+      stateDir: path.resolve(e.DATA_DIR, 'games-state'),
+      coverCacheDir: path.resolve(e.DATA_DIR, 'cache', 'game-covers'),
+      audioDevice: e.GAMES_AUDIO_DEVICE ?? null,
     },
     logLevel: e.LOG_LEVEL,
   };

@@ -1,6 +1,6 @@
 {
   "name": "ourglass",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "A calm, beautiful wall calendar and photo frame for a TV: Raspberry Pi, iCloud/Google calendars, shared photo albums, weather. Offline-first and self-healing.",
   "license": "MIT",
