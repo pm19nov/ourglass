@@ -118,10 +118,23 @@ export function retroarchConfig(opts: { paths: RetroArchPaths; audioDevice: stri
     left: SDL.left,
     right: SDL.right,
   };
+  const axes: Record<string, string> = {
+    l_x_plus: '+0',
+    l_x_minus: '-0',
+    l_y_plus: '+1',
+    l_y_minus: '-1',
+    r_x_plus: '+2',
+    r_x_minus: '-2',
+    r_y_plus: '+3',
+    r_y_minus: '-3',
+  };
   const lines = ['# Written by Ourglass for each game (server/src/games/retroarch.ts). Edits here are overwritten.'];
   for (const [k, v] of Object.entries(settings)) lines.push(`${k} = "${typeof v === 'boolean' ? String(v) : v}"`);
   for (const player of [1, 2]) {
     for (const [k, v] of Object.entries(binds)) lines.push(`input_player${player}_${k}_btn = "${v}"`);
+    // The sticks' axes must be bound here too (autodetect is off): without them the left stick does nothing, and
+    // analog_dpad_mode has no stick to turn into the D-pad. SDL's order: left x, left y, right x, right y (down is +).
+    for (const [k, v] of Object.entries(axes)) lines.push(`input_player${player}_${k}_axis = "${v}"`);
     // The left stick works as the D-pad too (90s games are D-pad games), and the triggers as L2 / R2.
     lines.push(`input_player${player}_analog_dpad_mode = "1"`);
     lines.push(`input_player${player}_l2_axis = "+4"`, `input_player${player}_r2_axis = "+5"`);

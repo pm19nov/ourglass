@@ -45,6 +45,7 @@ const END_TEXT: Partial<Record<NonNullable<GamesState['ended']>['reason'], strin
   'no-controller': 'Game saved: the controller went to sleep',
   idle: 'Game saved: nobody was playing',
   crashed: 'The game stopped unexpectedly',
+  froze: 'The game froze, so it was closed',
 };
 
 export function createGames(opts: GamesOptions): GamesUi {

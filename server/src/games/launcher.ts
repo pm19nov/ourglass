@@ -11,6 +11,10 @@
  * back as soon as it ends), whether any controller is still connected (none for 2 minutes ends the game) and whether
  * anyone is using one (nobody for 20 minutes ends it too: a PlayStation controller never switches itself off). So a
  * display left on a game goes back to the calendar by itself, with the game's resume point saved.
+ *
+ * It also checks that the game is still alive: RetroArch's main thread must keep using CPU (GAME_HANG_MS). A frozen
+ * one is killed straight away (it would ignore a SIGTERM and hold the TV for the 10 s stop timeout), and the shelf
+ * says so. There's no resume point to save from a frozen game; the one from the time before is kept.
  */
 import { execFile } from 'node:child_process';
 import { access, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
@@ -19,6 +23,8 @@ import {
   type GameEndReason,
   type GameSession,
   type GamesState,
+  GAME_HANG_CPU_MS,
+  shouldEndForHang,
   shouldEndForIdle,
   shouldEndForNoController,
   systemById,
@@ -36,8 +42,26 @@ export interface UnitRunner {
   start(unit: string, description: string, command: string[], limits: { memoryMaxMb: number }): Promise<void>;
   state(unit: string): Promise<UnitState>;
   stop(unit: string): Promise<void>;
+  /** Ends the unit at once (SIGKILL): for a frozen game, which would ignore a stop. */
+  kill(unit: string): Promise<void>;
+  /** CPU time used so far by the unit's main thread, in ms; null when it can't be read (no such unit, not Linux). */
+  mainThreadCpuMs(unit: string): Promise<number | null>;
   /** Forgets a failed unit, so the name can be used again. */
   reset(unit: string): Promise<void>;
+}
+
+/**
+ * CPU time (user + system) in ms from a /proc/<pid>/task/<tid>/stat line. Its fields 14 and 15 count clock ticks,
+ * 100 a second on Linux (USER_HZ). The thread's name (field 2) may hold spaces and brackets, so fields are counted
+ * from the last ")".
+ */
+export function threadCpuMs(stat: string, ticksPerSecond = 100): number | null {
+  const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+  // fields[0] is field 3 (state), so utime (14) and stime (15) are fields[11] and fields[12].
+  const utime = Number(fields[11]);
+  const stime = Number(fields[12]);
+  if (!Number.isFinite(utime) || !Number.isFinite(stime)) return null;
+  return ((utime + stime) * 1000) / ticksPerSecond;
 }
 
 const run = (cmd: string, args: string[]) =>
@@ -73,6 +97,17 @@ export const systemdRunner: UnitRunner = {
   async stop(unit) {
     await run('systemctl', ['--user', 'stop', unit]);
   },
+  async kill(unit) {
+    await run('systemctl', ['--user', 'kill', '--signal=SIGKILL', unit]);
+  },
+  async mainThreadCpuMs(unit) {
+    const pid = Number((await run('systemctl', ['--user', 'show', unit, '--property=MainPID', '--value'])).trim());
+    if (!Number.isInteger(pid) || pid <= 0) return null;
+    // The main thread only (its task has the process's id): RetroArch's other threads (sound) may keep running
+    // while the one that draws the game is stuck.
+    const stat = await readFile(`/proc/${pid}/task/${pid}/stat`, 'utf8').catch(() => null);
+    return stat === null ? null : threadCpuMs(stat);
+  },
   async reset(unit) {
     await run('systemctl', ['--user', 'reset-failed', unit]).catch(() => {});
   },
@@ -103,6 +138,9 @@ export class CoreMissingError extends Error {}
 interface Playing extends GameSession {
   lastControllerAt: number;
   lastInputAt: number;
+  /** The main thread's CPU time when it last made progress (null: not known yet), and when that was. */
+  progressCpuMs: number | null;
+  lastProgressAt: number;
 }
 
 export class GameLauncher {
@@ -160,6 +198,8 @@ export class GameLauncher {
       startedAt: saved?.startedAt ?? new Date(this.now()).toISOString(),
       lastControllerAt: this.now(),
       lastInputAt: this.now(),
+      progressCpuMs: null,
+      lastProgressAt: this.now(),
     };
     this.opts.log?.(`games: "${this.playing.title}" is still running`);
     this.schedule();
@@ -192,7 +232,13 @@ export class GameLauncher {
         ['retroarch', `--config=${cfg}`, '-L', core, game.file],
         { memoryMaxMb: this.opts.memoryMaxMb ?? 400 },
       );
-      this.playing = { ...session, lastControllerAt: this.now(), lastInputAt: this.now() };
+      this.playing = {
+        ...session,
+        lastControllerAt: this.now(),
+        lastInputAt: this.now(),
+        progressCpuMs: null,
+        lastProgressAt: this.now(),
+      };
       this.ended = null;
       this.opts.log?.(`games: playing "${game.title}" (${system.name})`);
       this.schedule();
@@ -202,12 +248,15 @@ export class GameLauncher {
     }
   }
 
-  /** Ends the game (its resume point is saved). Quietly does nothing when none is playing. */
+  /**
+   * Ends the game (its resume point is saved). Quietly does nothing when none is playing. A frozen game ('froze') is
+   * killed instead: it can't save, and would only hold the TV until systemd's stop timeout.
+   */
   async stop(reason: GameEndReason = 'stopped'): Promise<void> {
     if (!this.playing) return;
     this.stopping = reason;
     try {
-      await this.runner.stop(GAME_UNIT);
+      await (reason === 'froze' ? this.runner.kill(GAME_UNIT) : this.runner.stop(GAME_UNIT));
     } catch (err) {
       this.opts.log?.(`games: could not stop the game: ${(err as Error).message}`);
     }
@@ -245,25 +294,36 @@ export class GameLauncher {
       state = 'running'; // systemctl hiccup: look again next time
     }
     if (state !== 'running') {
-      const reason: GameEndReason = state === 'failed' ? 'crashed' : (this.stopping ?? 'quit');
+      // A killed game shows as failed: it froze, it didn't crash.
+      const reason: GameEndReason = this.stopping === 'froze' ? 'froze' : state === 'failed' ? 'crashed' : (this.stopping ?? 'quit');
       if (state === 'failed') await this.runner.reset(GAME_UNIT);
       this.finish(p, reason);
       return;
     }
     const now = this.now();
-    const connected = await this.opts.controllerConnected().catch(() => true);
+    const [connected, cpuMs] = await Promise.all([
+      this.opts.controllerConnected().catch(() => true),
+      this.runner.mainThreadCpuMs(GAME_UNIT).catch(() => null),
+    ]);
     if (this.playing !== p) return;
     if (connected) p.lastControllerAt = now;
     if (this.opts.activity?.poll() !== false) p.lastInputAt = now;
+    // Progress: enough CPU since the last mark. Can't tell (null), or a new process (less than before): a fresh mark.
+    if (cpuMs === null || p.progressCpuMs === null || cpuMs < p.progressCpuMs || cpuMs - p.progressCpuMs >= GAME_HANG_CPU_MS) {
+      p.progressCpuMs = cpuMs;
+      p.lastProgressAt = now;
+    }
     if (!this.stopping) {
-      const reason: GameEndReason | null =
-        !connected && shouldEndForNoController(p.lastControllerAt, now)
+      const reason: GameEndReason | null = shouldEndForHang(p.lastProgressAt, now)
+        ? 'froze'
+        : !connected && shouldEndForNoController(p.lastControllerAt, now)
           ? 'no-controller'
           : shouldEndForIdle(p.lastInputAt, now)
             ? 'idle'
             : null;
       if (reason) {
-        this.opts.log?.(`games: ${reason === 'idle' ? 'nobody playing' : 'no controller'} for a while, ending "${p.title}"`);
+        const why = reason === 'froze' ? 'frozen' : reason === 'idle' ? 'nobody playing for a while' : 'no controller for a while';
+        this.opts.log?.(`games: ${why}, ending "${p.title}"`);
         this.schedule(); // looks again if the stop fails
         void this.stop(reason);
         return;

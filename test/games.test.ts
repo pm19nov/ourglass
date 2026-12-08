@@ -7,15 +7,18 @@ import Fastify from 'fastify';
 import { loadConfig } from '../server/src/config.js';
 import { type InputActivity, JoystickActivity, jsEventsShowUse } from '../server/src/games/activity.js';
 import { registerGameRoutes } from '../server/src/games/routes.js';
-import { GAME_UNIT, GameBusyError, GameLauncher, type UnitRunner, type UnitState } from '../server/src/games/launcher.js';
+import { GAME_UNIT, GameBusyError, GameLauncher, threadCpuMs, type UnitRunner, type UnitState } from '../server/src/games/launcher.js';
 import { GameLibrary, gameId } from '../server/src/games/library.js';
 import { corePath, hasController, hdmiAudioDevice, retroarchConfig } from '../server/src/games/retroarch.js';
 import {
+  GAME_HANG_CPU_MS,
+  GAME_HANG_MS,
   GAME_IDLE_MS,
   gamePackages,
   gameTitle,
   NO_CONTROLLER_GRACE_MS,
   shelfMove,
+  shouldEndForHang,
   shouldEndForIdle,
   shouldEndForNoController,
   sortGames,
@@ -134,6 +137,13 @@ describe('RetroArch', () => {
     expect(value('input_player1_a_btn')).toBe('1');
     expect(value('input_player2_up_btn')).toBe('11');
     expect(value('input_player1_analog_dpad_mode')).toBe('1'); // the left stick works as the D-pad
+    // ...which needs the stick's axes bound, since autodetect is off (without them the stick did nothing)
+    expect(value('input_player1_l_x_plus_axis')).toBe('+0');
+    expect(value('input_player1_l_x_minus_axis')).toBe('-0');
+    expect(value('input_player1_l_y_plus_axis')).toBe('+1');
+    expect(value('input_player1_l_y_minus_axis')).toBe('-1');
+    expect(value('input_player2_l_x_plus_axis')).toBe('+0');
+    expect(value('input_player2_r_y_minus_axis')).toBe('-3');
     expect(value('input_menu_toggle_btn')).toBe('5');
     expect(value('menu_swap_ok_cancel_buttons')).toBe('true');
     expect(value('input_enable_hotkey_btn')).toBe('4');
@@ -206,10 +216,14 @@ describe('the game library', () => {
   });
 });
 
-/** systemd for the launcher's tests: one unit, started, stopped, or failed. */
+/**
+ * systemd for the launcher's tests: one unit, started, stopped, killed or failed. `cpu` is its main thread's CPU time
+ * in ms (null: can't be read, as on a machine without /proc).
+ */
 function fakeSystemd() {
   const calls: string[] = [];
   let state: UnitState = 'stopped';
+  let cpu: number | null = null;
   const runner: UnitRunner = {
     async start(unit, _description, command, limits) {
       calls.push(`start ${unit} ${limits.memoryMaxMb} ${command.join(' ')}`);
@@ -222,12 +236,19 @@ function fakeSystemd() {
       calls.push(`stop ${unit}`);
       state = 'stopped';
     },
+    async kill(unit) {
+      calls.push(`kill ${unit}`);
+      state = 'failed'; // what systemd makes of a SIGKILLed unit
+    },
+    async mainThreadCpuMs() {
+      return state === 'running' ? cpu : null;
+    },
     async reset() {
       calls.push('reset');
       if (state === 'failed') state = 'stopped';
     },
   };
-  return { runner, calls, set: (s: UnitState) => (state = s) };
+  return { runner, calls, set: (s: UnitState) => (state = s), cpu: (ms: number | null) => (cpu = ms) };
 }
 
 describe('the game launcher', () => {
@@ -358,6 +379,17 @@ describe('the game launcher', () => {
     expect(shouldEndForNoController(0, NO_CONTROLLER_GRACE_MS)).toBe(true);
     expect(shouldEndForIdle(0, GAME_IDLE_MS - 1)).toBe(false);
     expect(shouldEndForIdle(0, GAME_IDLE_MS)).toBe(true);
+    expect(shouldEndForHang(0, GAME_HANG_MS - 1)).toBe(false);
+    expect(shouldEndForHang(0, GAME_HANG_MS)).toBe(true);
+  });
+
+  it("reads a thread's CPU time from /proc, whatever its name", () => {
+    // A real line from the Pi (RetroArch's main thread, 4.34 s of CPU), and one whose name has spaces and brackets.
+    const line =
+      '22132 (retroarch) S 1212 22132 22132 0 -1 4194560 9182 0 3 0 401 33 0 0 20 0 3 0 34883881 456740864 16903 18446744073709551615';
+    expect(threadCpuMs(line)).toBe(4_340);
+    expect(threadCpuMs(line.replace('(retroarch)', '(a (b) c)'))).toBe(4_340);
+    expect(threadCpuMs('garbage')).toBeNull();
   });
 
   it('ends a game nobody has played for a while, though the controller is still on (PlayStation)', async () => {
@@ -386,6 +418,51 @@ describe('the game launcher', () => {
     const { launcher } = make({ now: () => now, activity: { poll: () => null, close: () => {} } });
     await launcher.play(game.id);
     now = GAME_IDLE_MS * 3;
+    await launcher.check();
+    expect(launcher.busy()).toBe(true);
+    launcher.close();
+  });
+
+  it('kills a frozen game and says so, though someone keeps pressing buttons on it', async () => {
+    let now = 0;
+    const logs: string[] = [];
+    const { launcher, systemd } = make({ now: () => now, activity: { poll: () => true, close: () => {} }, log: (m) => logs.push(m) });
+    await launcher.play(game.id);
+    systemd.cpu(1_000);
+    await launcher.check(); // the first reading: the mark to measure from
+    for (now = 2_000; now < GAME_HANG_MS; now += 2_000) {
+      systemd.cpu(1_000 + now / 1_000); // a trickle: 1 ms of CPU a second (a running game uses 100–400)
+      await launcher.check();
+      expect(launcher.busy()).toBe(true);
+    }
+    now = GAME_HANG_MS;
+    await launcher.check();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(systemd.calls).toContain(`kill ${GAME_UNIT}`); // not a stop: a frozen RetroArch ignores SIGTERM
+    expect(systemd.calls).not.toContain(`stop ${GAME_UNIT}`);
+    expect(launcher.status()).toMatchObject({ playing: null, ended: { title: 'Contra', reason: 'froze' } });
+    expect(logs).toContain('games: frozen, ending "Contra"');
+    expect(systemd.calls.at(-1)).toBe('reset'); // the killed unit is failed: forgotten, so the next game can start
+  });
+
+  it('never ends a running game as frozen, nor one whose CPU time cannot be read', async () => {
+    let now = 0;
+    const { launcher, systemd } = make({ now: () => now });
+    await launcher.play(game.id);
+    for (now = 0; now <= GAME_HANG_MS * 4; now += 2_000) {
+      systemd.cpu(now / 10); // 10% of a core: an NES game
+      await launcher.check();
+    }
+    expect(launcher.busy()).toBe(true);
+
+    systemd.cpu(null); // no /proc, or the unit's MainPID not known: can't tell, so never
+    for (; now <= GAME_HANG_MS * 8; now += 2_000) await launcher.check();
+    expect(launcher.busy()).toBe(true);
+
+    systemd.cpu(5); // a new process (less CPU than before) starts a fresh mark rather than looking frozen
+    await launcher.check();
+    now += GAME_HANG_MS - 1;
+    systemd.cpu(5 + GAME_HANG_CPU_MS);
     await launcher.check();
     expect(launcher.busy()).toBe(true);
     launcher.close();

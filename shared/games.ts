@@ -142,7 +142,7 @@ export interface GamesState {
   ended: { title: string; reason: GameEndReason; at: string } | null;
 }
 
-export type GameEndReason = 'quit' | 'no-controller' | 'idle' | 'crashed' | 'stopped';
+export type GameEndReason = 'quit' | 'no-controller' | 'idle' | 'crashed' | 'froze' | 'stopped';
 
 /** Shelf order: by title, ignoring a leading "The", then by console. */
 export function sortGames<T extends Pick<Game, 'title' | 'systemName'>>(games: T[]): T[] {
@@ -190,4 +190,20 @@ export const GAME_IDLE_MS = 20 * 60_000;
 /** Whether to end the game now, given when a controller was last used. */
 export function shouldEndForIdle(lastInputAt: number, now: number, idle = GAME_IDLE_MS): boolean {
   return now - lastInputAt >= idle;
+}
+
+/**
+ * Ends a frozen game. RetroArch's main thread draws every frame (the game's, or its menu's), so a running game always
+ * uses some CPU: 10–40% of a core on a Pi 4. One whose main thread has used less than GAME_HANG_CPU_MS in GAME_HANG_MS
+ * is stuck, and pressing buttons on it never helps. Seen on a Pi 4 with a PAL NES game (Super Tilt Bro): a few
+ * seconds in, RetroArch waited forever on the Wayland compositor from inside the emulated frame (vsync, sound driver
+ * and input driver made no difference); the TV's sound then ran dry (an ALSA XRUN), a symptom, not the cause.
+ * Button presses still count as someone playing, so without this a frozen game would hold the TV for good.
+ */
+export const GAME_HANG_MS = 15_000;
+export const GAME_HANG_CPU_MS = 50;
+
+/** Whether the game has frozen, given when its main thread last made progress (GAME_HANG_CPU_MS of CPU). */
+export function shouldEndForHang(lastProgressAt: number, now: number, hang = GAME_HANG_MS): boolean {
+  return now - lastProgressAt >= hang;
 }
