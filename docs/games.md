@@ -66,6 +66,10 @@ where you left off. In-game saves (battery saves) are kept too, in `~/ourglass/d
 2 minutes (an Xbox controller switches itself off after 15 idle minutes), or when nobody has pressed anything for 20
 minutes (a PlayStation controller stays on until its battery runs out, so the server watches the buttons too).
 
+**A game froze?** Ourglass notices within about 15 seconds (a running game always keeps the Pi busy drawing it; a
+frozen one doesn't), closes it and goes back to the shelf: "The game froze, so it was closed". A frozen game can't
+save, so it resumes from the time before.
+
 ## Controllers
 
 Any controller Linux knows as a gamepad should work, and every connected controller drives the display (a second one
@@ -128,8 +132,8 @@ switching back is instant. Sound goes straight to the TV over HDMI; the lean kio
   entry there; the installer installs its package.
 - `server/src/games/library.ts`: scans the folder when it changes, makes covers.
 - `server/src/games/launcher.ts`: runs each game as its own systemd user unit, `ourglass-game.service` (memory
-  ceiling, survives a server restart, stopped with SIGTERM so RetroArch saves). Checks every 2 s whether it ended, and
-  ends it when no controller is left.
+  ceiling, survives a server restart, stopped with SIGTERM so RetroArch saves). Checks every 2 s whether it ended,
+  ends it when no controller is left, and kills it (SIGKILL) when RetroArch's main thread has stopped using CPU: frozen.
 - `server/src/games/retroarch.ts`: RetroArch's whole configuration, written by Ourglass for each game.
 - `web/src/games.ts`: the shelf. While a game plays, the watchdog doesn't restart the browser and the TV's evening
   switch-off waits for the game to end.
@@ -140,4 +144,6 @@ switching back is instant. Sound goes straight to the TV over HDMI; the lean kio
   (`aplay -L | grep hdmi` lists them).
 - **"… games need libretro-…":** `GAMES=on` was set after installing; run `~/ourglass/current/deploy/install.sh`.
 - **A game won't start:** `journalctl --user -u ourglass-game -n 50` shows RetroArch's messages.
-- **Stuck in a game:** `systemctl --user stop ourglass-game` (it saves first).
+- **Stuck in a game:** `systemctl --user stop ourglass-game` (it saves first). A frozen one ends by itself.
+- **A game freezes every time:** some games do, in RetroArch on the Pi. Super Tilt Bro (a PAL NES game) froze a few
+  seconds in, every time, while other NES games ran fine. Ourglass closes it; there's no setting that saves it.

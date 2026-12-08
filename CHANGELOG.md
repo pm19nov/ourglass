@@ -4,6 +4,11 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 
 ## [Unreleased]
 
+### Fixed
+- **A frozen game held the TV for good:** when RetroArch froze (Super Tilt Bro did, every time, a few seconds in),
+  pressing buttons on it still counted as playing, so the calendar never came back. Ourglass now closes a game that
+  has frozen (it stops using any CPU) within about 15 seconds: "The game froze, so it was closed".
+
 ## [0.3.0] – 2026-12-07
 
 ### Added
