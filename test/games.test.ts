@@ -137,6 +137,13 @@ describe('RetroArch', () => {
     expect(value('input_player1_a_btn')).toBe('1');
     expect(value('input_player2_up_btn')).toBe('11');
     expect(value('input_player1_analog_dpad_mode')).toBe('1'); // the left stick works as the D-pad
+    // ...which needs the stick's axes bound, since autodetect is off (without them the stick did nothing)
+    expect(value('input_player1_l_x_plus_axis')).toBe('+0');
+    expect(value('input_player1_l_x_minus_axis')).toBe('-0');
+    expect(value('input_player1_l_y_plus_axis')).toBe('+1');
+    expect(value('input_player1_l_y_minus_axis')).toBe('-1');
+    expect(value('input_player2_l_x_plus_axis')).toBe('+0');
+    expect(value('input_player2_r_y_minus_axis')).toBe('-3');
     expect(value('input_menu_toggle_btn')).toBe('5');
     expect(value('menu_swap_ok_cancel_buttons')).toBe('true');
     expect(value('input_enable_hotkey_btn')).toBe('4');
