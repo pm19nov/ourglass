@@ -6,7 +6,7 @@
  * Ourglass, because the kernel drops it whenever the TV disconnects. On machines without CEC nothing happens.
  */
 import { execFile } from 'node:child_process';
-import { readdir } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 
 export type TvPower = 'on' | 'standby' | 'unknown';
 
@@ -38,6 +38,36 @@ export const realCecRunner: CecRunner = {
 export function parsePhysicalAddress(output: string): string | null {
   const m = /Physical Address\s*:\s*([0-9a-f]\.[0-9a-f]\.[0-9a-f]\.[0-9a-f])/i.exec(output);
   return m && m[1]!.toLowerCase() !== 'f.f.f.f' ? m[1]!.toLowerCase() : null;
+}
+
+/**
+ * cec-ctl exits 0 even when nobody acknowledged the message ("Tx, Not Acknowledged (4), Max Retries"): a TV in deep
+ * standby ignores CEC entirely. True when the output reports such a failed transmit.
+ */
+export function transmitFailed(output: string): boolean {
+  return /\bTx,\s*(Not Acknowledged|Error|Arbitration Lost|Low Drive|Timeout)/i.test(output);
+}
+
+/** Thrown when the TV was found but didn't acknowledge a command (it isn't listening to CEC right now). */
+export class TvNotAnswering extends Error {
+  constructor() {
+    super('the TV did not answer');
+  }
+}
+
+/**
+ * Whether a display is plugged in and awake enough to hold the HDMI line up, from the kernel's connector status
+ * (/sys/class/drm/<card>-HDMI-A-<n>/status). Null where there is no such file (not a Pi).
+ */
+export async function readHdmiConnected(dir = '/sys/class/drm'): Promise<boolean | null> {
+  try {
+    const ports = (await readdir(dir)).filter((f) => /-HDMI-A-\d+$/.test(f));
+    if (ports.length === 0) return null;
+    const states = await Promise.all(ports.map((p) => readFile(`${dir}/${p}/status`, 'utf8').catch(() => '')));
+    return states.some((st) => st.trim() === 'connected');
+  } catch {
+    return null;
+  }
 }
 
 /** "pwr-state: on (0x00)" → 'on'; standby and the in-between states map to what the TV is heading for. */
@@ -90,20 +120,28 @@ export class CecController {
     }
   }
 
-  /** Wakes the TV and asks it to show this input. Returns false when there is no CEC TV to talk to. */
+  /**
+   * Wakes the TV and asks it to show this input. Returns false when there is no CEC TV to talk to; throws
+   * TvNotAnswering when the TV is there but ignored the wake.
+   */
   async wake(): Promise<boolean> {
     const tv = await this.connect();
     if (!tv) return false;
-    await this.runner.run(['-d', tv.device, '--to', '0', '--image-view-on']);
-    await this.runner.run(['-d', tv.device, '--active-source', `phys-addr=${tv.address}`]);
+    await this.send(['-d', tv.device, '--to', '0', '--image-view-on']);
+    await this.runner.run(['-d', tv.device, '--active-source', `phys-addr=${tv.address}`]); // a broadcast: no ack
     return true;
   }
 
-  /** Puts the TV in standby. Returns false when there is no CEC TV to talk to. */
+  /** Puts the TV in standby. Returns false when there is no CEC TV to talk to; throws TvNotAnswering if ignored. */
   async standby(): Promise<boolean> {
     const tv = await this.connect();
     if (!tv) return false;
-    await this.runner.run(['-d', tv.device, '--to', '0', '--standby']);
+    await this.send(['-d', tv.device, '--to', '0', '--standby']);
     return true;
+  }
+
+  /** Sends a message addressed to the TV and checks that the TV acknowledged it. */
+  private async send(args: string[]): Promise<void> {
+    if (transmitFailed(await this.runner.run(args))) throw new TvNotAnswering();
   }
 }

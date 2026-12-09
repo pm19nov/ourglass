@@ -15,7 +15,7 @@ import { processPhoto } from './photos/process.js';
 import { buildSetupOnlyApp } from './setup/routes.js';
 import { DEFAULT_SETUP_PORT, SetupManager } from './setup/setup.js';
 import { SystemMonitor } from './system.js';
-import { CecController } from './tv/cec.js';
+import { CecController, readHdmiConnected } from './tv/cec.js';
 import { TvManager } from './tv/tv.js';
 import { fetchTodoLists, todoListsSchema } from './todoist.js';
 import { JoystickActivity } from './games/activity.js';
@@ -248,6 +248,7 @@ const tv = config.tv.control
       timezone: config.timezone,
       log: (m) => app.log.info(m),
       busy: () => games?.launcher.busy() ?? false,
+      hdmi: () => readHdmiConnected(),
     }).start()
   : null;
 
