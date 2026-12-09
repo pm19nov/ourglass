@@ -4,7 +4,14 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 
 ## [Unreleased]
 
+## [0.3.1] – 2026-12-09
+
 ### Fixed
+- **The TV stayed off one morning, and nothing said so:** the morning switch-on was sent but never checked, and
+  `cec-ctl` reports success even when the TV ignores it. Every wake is now checked: Ourglass retries for a few minutes
+  until the TV reports it is on, then logs "the TV is on" or "could not wake the TV … switch it on with its remote".
+  It also logs when the HDMI line comes and goes, so a TV that drops into deep standby (an orange light on a Hisense,
+  where it ignores HDMI-CEC entirely) shows up in the journal with a time.
 - **A frozen game held the TV for good:** when RetroArch froze (Super Tilt Bro did, every time, a few seconds in),
   pressing buttons on it still counted as playing, so the calendar never came back. Ourglass now closes a game that
   has frozen (it stops using any CPU) within about 15 seconds: "The game froze, so it was closed".
