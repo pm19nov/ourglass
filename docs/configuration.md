@@ -44,6 +44,10 @@ saved passwords or links back.
 
 Turn **CEC** on in the TV's settings (Hisense: "CEC Function"; Samsung: Anynet+; LG: SimpLink; Sony: Bravia Sync).
 
+Every wake is checked: Ourglass retries for a few minutes until the TV reports it is on, and logs the outcome
+(`journalctl -u ourglass | grep tv:`), along with each time the HDMI line comes or goes. A TV in deep standby (on the
+Hisense, the light is orange instead of red) cuts HDMI and ignores CEC: switch it on with its remote.
+
 | Setting | Default | |
 |---|---|---|
 | `TV_CONTROL` | `on` | `off` leaves the TV alone. Without CEC (a Mac, or CEC off on the TV) it does nothing anyway. |

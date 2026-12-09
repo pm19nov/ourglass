@@ -1,6 +1,17 @@
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../server/src/config.js';
-import { CecController, type CecRunner, parsePhysicalAddress, parsePowerStatus } from '../server/src/tv/cec.js';
+import {
+  CecController,
+  type CecRunner,
+  parsePhysicalAddress,
+  parsePowerStatus,
+  readHdmiConnected,
+  transmitFailed,
+  TvNotAnswering,
+} from '../server/src/tv/cec.js';
 import { TvManager } from '../server/src/tv/tv.js';
 import { parseClockTime, type TvSchedule, tvAction, wakeOnStart, withinOnHours } from '../shared/tvSchedule.js';
 
@@ -54,6 +65,9 @@ describe('TV schedule', () => {
 // Real output from cec-ctl on a Raspberry Pi 4 connected to HDMI 3 of a Hisense TV.
 const CONFIGURED = `Driver Info:\n\tDriver Name                : vc4_hdmi\n\tAdapter Name               : vc4-hdmi-0\n\tPhysical Address           : 3.0.0.0\n\tLogical Address Mask       : 0x0010\n`;
 const UNCONNECTED = CONFIGURED.replace('3.0.0.0', 'f.f.f.f').replace('vc4-hdmi-0', 'vc4-hdmi-1');
+// Real output when the TV is in deep standby (orange light on the Hisense): cec-ctl still exits 0.
+const NACKED = `Transmit from Playback Device 1 to TV (4 to 0):\nIMAGE_VIEW_ON (0x04)\n\tSequence: 303 Tx Timestamp: 500604.489040s\n\tTx, Not Acknowledged (4), Max Retries\n`;
+const ACKED = `Transmit from Playback Device 1 to TV (4 to 0):\nIMAGE_VIEW_ON (0x04)\n\tSequence: 12 Tx Timestamp: 1234.5s\n\tTx, OK\n`;
 const POWER_ON = `Transmitted by Playback Device 1 to TV (4 to 0):\nGIVE_DEVICE_POWER_STATUS (0x8f)\n    Received from TV (0):\n\tpwr-state: on (0x00)\n`;
 
 describe('cec-ctl output', () => {
@@ -67,9 +81,15 @@ describe('cec-ctl output', () => {
     expect(parsePowerStatus('pwr-state: to-standby (0x03)')).toBe('standby');
     expect(parsePowerStatus('Timeout')).toBe('unknown');
   });
+
+  it('notices a message the TV did not acknowledge', () => {
+    expect(transmitFailed(NACKED)).toBe(true);
+    expect(transmitFailed(ACKED)).toBe(false);
+    expect(transmitFailed('')).toBe(false);
+  });
 });
 
-function fakeCec(opts: { devices?: string[]; tvPort?: string | null; powerSeq?: string[] } = {}) {
+function fakeCec(opts: { devices?: string[]; tvPort?: string | null; powerSeq?: string[]; deaf?: () => boolean } = {}) {
   const calls: string[][] = [];
   const powers = [...(opts.powerSeq ?? ['on'])];
   const runner: CecRunner = {
@@ -78,6 +98,7 @@ function fakeCec(opts: { devices?: string[]; tvPort?: string | null; powerSeq?: 
       calls.push(args);
       if (args.includes('--playback'))
         return args[1] === (opts.tvPort === undefined ? '/dev/cec1' : opts.tvPort) ? CONFIGURED : UNCONNECTED;
+      if (opts.deaf?.() && args.includes('--to')) return NACKED;
       if (args.includes('--give-device-power-status')) return `pwr-state: ${powers.length > 1 ? powers.shift() : powers[0]} (0x00)`;
       return '';
     },
@@ -103,6 +124,10 @@ describe('CecController', () => {
     expect(calls.at(-1)).toEqual(['-d', '/dev/cec1', '--to', '0', '--standby']);
   });
 
+  it('reports a TV that ignores the wake instead of claiming success', async () => {
+    await expect(new CecController(fakeCec({ deaf: () => true }).runner).wake()).rejects.toBeInstanceOf(TvNotAnswering);
+  });
+
   it('does nothing without CEC (a Mac) or without a CEC TV', async () => {
     expect(await new CecController(fakeCec({ devices: [] }).runner).wake()).toBe(false);
     expect(await new CecController(fakeCec({ tvPort: null }).runner).standby()).toBe(false);
@@ -122,6 +147,60 @@ describe('TvManager', () => {
     expect(await tv.wakeWithRetry()).toBe(true);
     expect(calls.filter((c) => c.includes('--image-view-on'))).toHaveLength(3);
     expect(tv.status().lastAction).toMatchObject({ action: 'on', ok: true });
+  });
+
+  it('checks the morning switch-on and retries until the TV answers', async () => {
+    let deaf = true;
+    let tries = 0;
+    const { runner, calls } = fakeCec({ deaf: () => (++tries > 2 ? (deaf = false) : deaf) });
+    const log: string[] = [];
+    const tv = new TvManager({
+      cec: new CecController(runner),
+      schedule: day,
+      timezone: NY,
+      now: () => at('2026-11-29T06:30:00').getTime(),
+      retryMs: 1,
+      log: (m) => log.push(m),
+    });
+    await tv.tick();
+    expect(await tv.wakeWithRetry()).toBe(true); // the same wake the tick started
+    expect(calls.filter((c) => c.includes('--image-view-on')).length).toBeGreaterThan(1);
+    expect(log).toEqual(['tv: switching the TV on (the TV did not answer)', 'tv: the TV is on (after 3 tries)']);
+  });
+
+  it('says so when the TV never wakes (deep standby)', async () => {
+    const log: string[] = [];
+    const tv = new TvManager({
+      cec: new CecController(fakeCec({ deaf: () => true }).runner),
+      schedule: day,
+      timezone: NY,
+      now: () => at('2026-11-29T06:30:00').getTime(),
+      retryMs: 1,
+      log: (m) => log.push(m),
+    });
+    expect(await tv.wakeWithRetry()).toBe(false);
+    expect(log.at(-1)).toMatch(/could not wake the TV \(the TV did not answer\).*remote/);
+    expect(tv.status().lastAction).toMatchObject({ action: 'on', ok: false });
+  });
+
+  it('logs when the HDMI line comes and goes', async () => {
+    let connected: boolean | null = true;
+    const log: string[] = [];
+    const tv = new TvManager({
+      cec: new CecController(fakeCec().runner),
+      schedule: day,
+      timezone: NY,
+      now: () => at('2026-11-29T12:00:00').getTime(),
+      log: (m) => log.push(m),
+      hdmi: async () => connected,
+    });
+    await tv.tick(); // first reading, connected: nothing to say
+    connected = false;
+    await tv.tick();
+    await tv.tick();
+    connected = true;
+    await tv.tick();
+    expect(log).toEqual(['tv: HDMI disconnected (the TV is off at the wall or in deep standby)', 'tv: HDMI connected']);
   });
 
   it('runs the evening switch-off from the minute check', async () => {
@@ -176,5 +255,23 @@ describe('TV settings', () => {
     const base = { LATITUDE: '1', LONGITUDE: '1' };
     expect(loadConfig(base).night).toEqual({ from: 1350, to: 390 });
     expect(loadConfig({ ...base, TV_CONTROL: 'off' }).night).toEqual({ from: 1320, to: 300 });
+  });
+});
+
+describe('HDMI connector status', () => {
+  it('reads the kernel connector files', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'drm-'));
+    expect(await readHdmiConnected(dir)).toBeNull(); // no HDMI connectors: not a Pi
+    for (const [port, st] of [
+      ['card1-HDMI-A-1', 'disconnected\n'],
+      ['card1-HDMI-A-2', 'disconnected\n'],
+    ]) {
+      await mkdir(join(dir, port!));
+      await writeFile(join(dir, port!, 'status'), st!);
+    }
+    expect(await readHdmiConnected(dir)).toBe(false);
+    await writeFile(join(dir, 'card1-HDMI-A-2', 'status'), 'connected\n');
+    expect(await readHdmiConnected(dir)).toBe(true);
+    expect(await readHdmiConnected(join(dir, 'missing'))).toBeNull();
   });
 });
