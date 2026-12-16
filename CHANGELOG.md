@@ -4,6 +4,40 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 
 ## [Unreleased]
 
+## [0.4.0] – 2026-12-16
+
+### Added
+- **The family phone app** ([docs/phone-app.md](docs/phone-app.md)), off by default (`PHONE_APP=on`): an app on
+  everyone's phone, added to the home screen from the browser (no App Store). Pair a phone by scanning a QR code on
+  the TV (device card → 📱 Pair a phone); invite more phones as grown-up, kid or guest (2 hours).
+  - **Remote:** a touch pad (swipe to move, tap for OK) or big buttons, jump to any screen, switch the TV on or off.
+    The TV reacts within a second, over a new live connection from the server to the display.
+  - **Lists:** add several items at once, tick them off, Undo. The TV shows "Riya added Milk" and refreshes at once.
+  - **Events:** add to an iCloud calendar (one-off or repeating), Undo for an hour. Optionally, type a sentence
+    ("swim class for Riya every Tuesday at 5") and check the card it makes (Claude API: `ANTHROPIC_API_KEY`).
+  - **Photos:** send photos from the phone to the slideshow, show one on the TV now, hide any photo from the TV.
+  - **Family:** names, the place, the screens, accounts and links, which phones are paired, notifications (an hour
+    before events, when someone adds to a list, when the TV doesn't switch on), and keys for Siri shortcuts.
+  - Works away from home through a Cloudflare Tunnel with Cloudflare Access (`PHONE_URL`, `CF_ACCESS_TEAM`,
+    `CF_ACCESS_AUD`), or on home Wi-Fi only (`PHONE_HOST=0.0.0.0`). Offline, actions wait in an outbox and are sent
+    once when home is reachable.
+- New settings: `PHONE_APP`, `PHONE_HOST`, `PHONE_PORT`, `PHONE_URL`, `CF_ACCESS_TEAM`, `CF_ACCESS_AUD`,
+  `ANTHROPIC_API_KEY`, `ASSISTANT_MODEL` ([configuration](docs/configuration.md#phone-app)).
+
+### Security
+- The phone app has **its own listener** (port 8789), the only port a tunnel may point at. The display's port now
+  refuses any request carrying Cloudflare's headers, because a tunnel's requests come from this device, which that
+  port trusts.
+- Three locks: Cloudflare Access, its signed token verified again on the Pi, and a 256-bit key per phone (stored only
+  as a hash). Roles are checked on every route; changes need the app's header and a same-site origin; requests are
+  validated, size-limited and rate-limited; tests check that no key, code or token is ever logged.
+
+### Changed
+- Settings that only affect the display (names, place name, clock, week start, screens, photo interval, notes, world
+  clocks) now apply without a restart when changed from the phone.
+- `TODOIST_API_TOKEN`, `TODOIST_LISTS`, `VIEW_WEEK_HOURS` and `WORLD_CLOCKS` can now be changed from the setup page
+  and the phone app.
+
 ## [0.3.1] – 2026-12-09
 
 ### Fixed

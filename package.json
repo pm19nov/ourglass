@@ -1,6 +1,6 @@
 {
   "name": "ourglass",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "private": true,
   "description": "A calm, beautiful wall calendar and photo frame for a TV: Raspberry Pi, iCloud/Google calendars, shared photo albums, weather. Offline-first and self-healing.",
   "license": "MIT",
@@ -28,15 +28,16 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "concurrently -k -n server,web -c blue,magenta \"npm:dev:server\" \"npm:dev:web\"",
+    "dev": "concurrently -k -n server,web,phone -c blue,magenta,green \"npm:dev:server\" \"npm:dev:web\" \"npm:dev:phone\"",
     "dev:server": "tsx watch server/src/index.ts",
     "dev:web": "vite",
-    "build": "vite build && tsc -p tsconfig.server.json",
+    "dev:phone": "vite -c vite.phone.config.ts",
+    "build": "vite build && vite build -c vite.phone.config.ts && tsc -p tsconfig.server.json",
     "build:demo": "VITE_DEMO=1 vite build --base=/ourglass/ --outDir ../dist/demo --emptyOutDir && node scripts/demo-assets.mjs dist/demo/demo",
     "start": "node dist/node/server/src/index.js",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.web.json && tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.web.json && tsc -p tsconfig.sw.json && tsc -p tsconfig.json",
     "app": "./scripts/start.sh",
     "calendars": "tsx server/src/cli/calendars.ts",
     "setup": "node dist/node/server/src/cli/setup.js",
@@ -50,18 +51,21 @@
     "prepare": "node -e \"try{require('child_process').execSync('git config core.hooksPath .githooks',{stdio:'ignore'})}catch{}\""
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
     "@fastify/static": "^11.0.0",
     "fast-xml-parser": "^5.12.1",
     "fastify": "^5.12.8",
     "ical.js": "^2.2.1",
     "qrcode": "^1.5.4",
     "sharp": "^0.35.6",
+    "web-push": "^4.0.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@fontsource/inter": "^5.3.0",
     "@types/node": "^26.6.11",
     "@types/qrcode": "^1.5.6",
+    "@types/web-push": "^3.6.4",
     "concurrently": "^10.0.7",
     "prettier": "^3.10.1",
     "tsx": "^4.23.15",

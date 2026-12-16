@@ -55,9 +55,13 @@ export const EDITABLE = [
   'TV_CONTROL',
   'TV_ON_AT',
   'TV_OFF_AT',
+  'VIEW_WEEK_HOURS',
+  'WORLD_CLOCKS',
+  'TODOIST_API_TOKEN',
+  'TODOIST_LISTS',
 ] as const;
 /** Never sent to the phone; the page only learns whether they are set. */
-export const SECRET = new Set(['PHOTOS_ALBUM_URL', 'ICLOUD_YOU_APP_PASSWORD', 'ICLOUD_PARTNER_APP_PASSWORD']);
+export const SECRET = new Set(['PHOTOS_ALBUM_URL', 'ICLOUD_YOU_APP_PASSWORD', 'ICLOUD_PARTNER_APP_PASSWORD', 'TODOIST_API_TOKEN']);
 const FEED = /^CALENDAR_FEED_[A-Z0-9_]{1,40}$/;
 const SKIP = /^CALENDAR_(SKIP|KEEP)_[A-Z0-9_]{1,40}$/;
 

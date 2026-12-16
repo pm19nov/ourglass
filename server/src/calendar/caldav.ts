@@ -135,6 +135,38 @@ export class CalDavClient implements CalendarClient {
     return entries.map((e) => textOf(e.props['calendar-data'])).filter((d): d is string => !!d);
   }
 
+  /**
+   * Creates an event (the phone app). `If-None-Match: *` means it can only ever create, never overwrite one.
+   * Returns the event's address, for Undo.
+   */
+  async putEvent(calendarUrl: string, uid: string, ics: string): Promise<string> {
+    if (!/^[A-Za-z0-9-]{8,80}$/.test(uid)) throw new Error('CalDAV: invalid event id');
+    const url = new URL(`${uid}.ics`, calendarUrl.endsWith('/') ? calendarUrl : `${calendarUrl}/`);
+    const res = await this.fetchImpl(url, {
+      method: 'PUT',
+      redirect: 'error',
+      headers: { authorization: this.auth, 'content-type': 'text/calendar; charset=utf-8', 'if-none-match': '*' },
+      body: ics,
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (res.status === 401 || res.status === 403) throw new CalDavAuthError(this.username);
+    if (res.status !== 201 && res.status !== 204) throw new Error(`CalDAV: saving the event responded ${res.status}`);
+    return url.href;
+  }
+
+  /** Deletes an event this app created (Undo). Gone already counts as done. */
+  async deleteEvent(eventUrl: string): Promise<void> {
+    const res = await this.fetchImpl(eventUrl, {
+      method: 'DELETE',
+      redirect: 'error',
+      headers: { authorization: this.auth },
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (res.status === 401 || res.status === 403) throw new CalDavAuthError(this.username);
+    if (res.status !== 200 && res.status !== 204 && res.status !== 404)
+      throw new Error(`CalDAV: deleting the event responded ${res.status}`);
+  }
+
   private async multistatus(method: string, url: string, depth: string, body: string): Promise<(DavResponse & { url: string })[]> {
     const { text, url: finalUrl } = await this.request(method, url, depth, body);
     const doc = parser.parse(text) as { multistatus?: { response?: unknown[] } };

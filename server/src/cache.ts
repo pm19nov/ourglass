@@ -82,6 +82,17 @@ export class CachedSource<T> {
     };
   }
 
+  /**
+   * Fetches again now, ignoring the TTL and any backoff: after Ourglass itself changed the data upstream (an item
+   * added from a phone), so the change shows at once. A refresh already running finishes first, then a new one
+   * starts, so the result can't predate the change. Failures keep the last good copy, as always.
+   */
+  async refreshNow(): Promise<void> {
+    await this.loadFromDisk();
+    if (this.inflight) await this.inflight;
+    await this.refresh();
+  }
+
   /** The last good data, if any, without triggering a refresh. */
   current(): T | null {
     return this.entry?.data ?? null;

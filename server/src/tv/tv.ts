@@ -22,6 +22,8 @@ export interface TvManagerOptions {
   busy?: () => boolean;
   /** Whether the TV holds the HDMI line up (readHdmiConnected); null where that can't be read. */
   hdmi?: () => Promise<boolean | null>;
+  /** Every wake attempt failed (the phone app sends a notification). */
+  onWakeFailed?: () => void;
 }
 
 /** After a reboot, or from standby, the TV may take a while to accept commands: keep trying for this long. */
@@ -84,6 +86,12 @@ export class TvManager {
     return this.waking;
   }
 
+  /** Standby now (from a phone). True when the TV acknowledged it. */
+  async switchOff(): Promise<boolean> {
+    this.offPending = false;
+    return (await this.act('off')) === 'ok';
+  }
+
   private async wakeUntilOn(): Promise<boolean> {
     let why = '';
     for (let i = 0; i < WAKE_TRIES && !this.stopped; i++) {
@@ -100,6 +108,7 @@ export class TvManager {
     }
     this.lastAction = { action: 'on', at: new Date(this.opts.now?.() ?? Date.now()).toISOString(), ok: false };
     this.opts.log?.(`tv: could not wake the TV (${why}): it may be in deep standby, so switch it on with its remote`);
+    if (!this.stopped) this.opts.onWakeFailed?.();
     return false;
   }
 

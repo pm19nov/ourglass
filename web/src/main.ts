@@ -19,7 +19,7 @@ import { setupKey } from '../../shared/remote.js';
 import { sampleEvents } from '../../shared/sample.js';
 import { dateKey, zonedParts, zonedToInstant } from '../../shared/time.js';
 import { setClockFormat } from '../../shared/format.js';
-import type { CalendarEvent, DisplayConfig, Photo, Sourced, SystemStats, TodoList, Weather } from '../../shared/types.js';
+import type { CalendarEvent, DisplayConfig, Photo, Sourced, SystemStats, TodoList, ViewName, Weather } from '../../shared/types.js';
 import { getJson } from './api.js';
 import { DEMO } from './demo.js';
 import { watchGamepads } from './gamepad.js';
@@ -70,7 +70,9 @@ function now(tz: string): Date {
 
 const stage = document.getElementById('stage')!;
 // The ⚙ on the device card opens the phone-setup QR code (no server in the live demo).
-const display = createDisplay({ onSettings: DEMO ? null : () => void setupRequest('start') });
+const display = createDisplay({
+  onSettings: DEMO ? null : () => (config?.phoneApp ? void pairingRequest('start') : void setupRequest('start')),
+});
 stage.replaceChildren(display.element);
 
 /**
@@ -123,7 +125,16 @@ function poll<T>(
   set: (v: T) => void,
   { timeoutMs, redraw = true }: { timeoutMs?: number; redraw?: boolean } = {},
 ): void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let running = false;
+  let again = false;
   const tick = async () => {
+    if (running) {
+      again = true; // a kick during a fetch: fetch once more right after
+      return;
+    }
+    running = true;
+    clearTimeout(timer);
     let ok = false;
     try {
       set(await getJson<T>(path, timeoutMs));
@@ -131,15 +142,20 @@ function poll<T>(
     } catch (err) {
       console.warn(`[poll] ${path} failed`, err);
     }
+    running = false;
     // Scheduled first, so nothing below can ever end this loop.
-    setTimeout(tick, ok ? every : Math.min(every, 30_000));
+    timer = setTimeout(tick, again ? 0 : ok ? every : Math.min(every, 30_000));
+    again = false;
     if (!redraw) return;
     if (ok) failing.delete(key);
     else failing.add(key);
     render();
   };
+  // The live stream (a phone added something) can ask for a fetch now rather than at the next poll.
+  kicks.set(key, () => void tick());
   void tick();
 }
+const kicks = new Map<string, () => void>();
 
 /** Re-render on each minute boundary: the clock, "ended" events and the scene schedule all change on the minute. */
 function tickClock(): void {
@@ -364,6 +380,13 @@ if (!DEMO) {
   window.addEventListener(
     'keydown',
     (e) => {
+      // "Add a phone" works like the setup code: Back closes it, nothing behind it moves.
+      if (pairingStatus.active) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (setupKey(e.key, { active: true, reason: 'requested' }) === 'close') void pairingRequest('stop');
+        return;
+      }
       const action = setupKey(e.key, setupStatus);
       if (!action) return;
       // The remote's Back is the browser's Back key: there's no page to go back to.
@@ -382,3 +405,109 @@ poll<Sourced<TodoList[]>>('lists', '/api/lists', MINUTE, (l) => (lists = l));
 // The very first album sync downloads every photo, which can take a minute or two on the Pi.
 poll<Sourced<Photo[]>>('photos', '/api/photos', 5 * MINUTE, (p) => (photos = p), { timeoutMs: 3 * MINUTE });
 tickClock();
+
+// ---------- The phone app: "Add a phone" on the TV, and the live stream from the server ----------
+
+interface PairingStatus {
+  active: boolean;
+  url: string | null;
+}
+let pairingStatus: PairingStatus = { active: false, url: null };
+let pairingCard: HTMLElement | null = null;
+
+function showPairing(status: PairingStatus): void {
+  pairingStatus = status;
+  if (!status.active || !status.url) {
+    pairingCard?.remove();
+    pairingCard = null;
+    return;
+  }
+  const src = `/api/phone-pairing/qr.svg?s=${encodeURIComponent(status.url.slice(-8))}`;
+  if (pairingCard?.dataset.src === src) return;
+  pairingCard?.remove();
+  const qr = document.createElement('img');
+  qr.className = 'setup-qr';
+  qr.alt = 'QR code to add a phone';
+  qr.src = src;
+  const text = document.createElement('div');
+  text.className = 'setup-text';
+  const title = document.createElement('div');
+  title.className = 'setup-title';
+  title.textContent = 'Add a phone';
+  const steps = document.createElement('div');
+  steps.className = 'setup-steps';
+  steps.textContent = 'Scan with your phone’s camera. Ourglass opens on your phone: the remote, lists, photos and settings.';
+  const close = document.createElement('div');
+  close.className = 'setup-close';
+  close.textContent = 'Press Back on the remote to close.';
+  text.append(title, steps, close);
+  pairingCard = document.createElement('div');
+  pairingCard.className = 'setup-layer';
+  pairingCard.dataset.src = src;
+  const card = document.createElement('div');
+  card.className = 'setup-card';
+  card.append(qr, text);
+  pairingCard.append(card);
+  stage.append(pairingCard);
+}
+
+async function pairingRequest(action: 'start' | 'stop'): Promise<void> {
+  try {
+    const res = await fetch(`/api/phone-pairing/${action}`, { method: 'POST', signal: AbortSignal.timeout(8_000), cache: 'no-store' });
+    if (!res.ok) throw new Error(`pairing ${action} responded ${res.status}`);
+    showPairing((await res.json()) as PairingStatus);
+  } catch (err) {
+    console.warn('[pairing]', err);
+    if (action === 'start') showRemoteHint('Couldn’t show the code. Try again in a moment.', 6_000);
+  }
+}
+
+if (!DEMO) {
+  // A paired phone pairs its first family member's phone within seconds; the code expires after 10 minutes.
+  setInterval(() => {
+    if (!pairingStatus.active) return;
+    void getJson<PairingStatus>('/api/phone-pairing', 5_000).then(showPairing, () => {});
+  }, 5_000);
+  connectStream();
+}
+
+/**
+ * The live channel (GET /api/display/stream): a phone's remote keys, "show this", and "fetch that again now".
+ * EventSource reconnects by itself; while it is down, polling carries on as before.
+ */
+function connectStream(): void {
+  if (typeof EventSource === 'undefined') return;
+  const es = new EventSource('/api/display/stream');
+  const on = <T>(type: string, handle: (data: T) => void) =>
+    es.addEventListener(type, (e) => {
+      try {
+        handle(JSON.parse((e as MessageEvent<string>).data) as T);
+      } catch (err) {
+        console.warn('[stream]', type, err);
+      }
+    });
+  on<{ key: string }>('key', ({ key }) => {
+    // Exactly what a TV remote or a game pad does (from the focused element, so capture listeners see it too).
+    const target = document.activeElement ?? document.body;
+    target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  });
+  on<{ view: ViewName }>('view', ({ view }) => display.show(view));
+  on<{ source: string }>('refresh', ({ source }) => kicks.get(source)?.());
+  on<Record<string, never>>('config', () => kicks.get('config')?.());
+  on<{ text: string }>('toast', ({ text }) => showRemoteHint(String(text).slice(0, 120), 5_000));
+  on<{ id: string }>('photo', ({ id }) => {
+    // "Show on the TV now": the photo screen, with this photo, so the whole family sees it.
+    const reveal = () => {
+      if (!display.showPhoto(id)) return false;
+      display.show('ambient');
+      return true;
+    };
+    if (reveal()) return;
+    // Just uploaded: fetch the photo list, then show it.
+    kicks.get('photos')?.();
+    let tries = 0;
+    const retry = setInterval(() => {
+      if (reveal() || ++tries > 10) clearInterval(retry);
+    }, 1_000);
+  });
+}

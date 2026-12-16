@@ -9,7 +9,11 @@ import { mergeEvents, withoutNotesIf } from './calendar/household.js';
 import type { Config } from './config.js';
 import type { GameLauncher } from './games/launcher.js';
 import type { GameLibrary } from './games/library.js';
+import type { DisplayStream } from './display-stream.js';
 import { registerGameRoutes } from './games/routes.js';
+import type { PairingCodes } from './phone/devices.js';
+import { registerPairingRoutes } from './phone/pairing-routes.js';
+import type { UploadStore } from './phone/uploads.js';
 import type { StoredPhoto } from './photos/library.js';
 import { currentRelease } from './release.js';
 import { registerSetupRoutes } from './setup/routes.js';
@@ -36,7 +40,27 @@ export interface AppOptions {
   tv?: () => unknown;
   /** Games mode (GAMES=on). */
   games?: { library: GameLibrary; launcher: GameLauncher };
+  /** The live channel to the display (phone app: remote keys, refreshes, toasts). */
+  stream?: DisplayStream;
+  /** The phone app (PHONE_APP=on): photos from phones, hidden photos, and "Add a phone" on the TV. */
+  phone?: { uploads: UploadStore; pairing: PairingCodes; baseUrl: () => string };
   logger?: boolean | { level: string };
+}
+
+/**
+ * Headers Cloudflare adds to everything it forwards. The main server only ever serves this device (the display,
+ * `npm run setup`) and trusts requests from 127.0.0.1; a tunnel also connects from 127.0.0.1. So a request carrying
+ * these came through a tunnel pointed at the wrong port, and is refused outright: tunnels belong on PHONE_PORT.
+ */
+export const TUNNEL_HEADERS = ['cf-ray', 'cf-connecting-ip', 'cf-access-jwt-assertion', 'cf-ipcountry', 'cdn-loop'];
+
+export function refuseTunnelled(app: FastifyInstance): void {
+  app.addHook('onRequest', async (req, reply) => {
+    if (TUNNEL_HEADERS.some((h) => req.headers[h] !== undefined)) {
+      req.log.warn('refused a request that came through a tunnel to the main port (point the tunnel at PHONE_PORT)');
+      return reply.code(403).send({ error: 'Not reachable through a tunnel. Point the tunnel at the phone app port.' });
+    }
+  });
 }
 
 export const startedAt = Date.now();
@@ -51,10 +75,21 @@ const heartbeatSchema = z.object({
 });
 type Heartbeat = z.infer<typeof heartbeatSchema>;
 
-export async function buildApp({ config, sources, system, setup, tv, games, logger = false }: AppOptions): Promise<FastifyInstance> {
+export async function buildApp({
+  config,
+  sources,
+  system,
+  setup,
+  tv,
+  games,
+  stream,
+  phone,
+  logger = false,
+}: AppOptions): Promise<FastifyInstance> {
   // Routine polling (the display asks every few seconds) isn't logged: on a Pi that would be ~30k journal lines a
   // day. Errors and warnings still are.
   const app = Fastify({ logger, logController: quietRequests() });
+  refuseTunnelled(app);
 
   // Data must always be live from our own cache, never from the browser's HTTP cache.
   app.addHook('onSend', async (req, reply) => {
@@ -87,6 +122,7 @@ export async function buildApp({ config, sources, system, setup, tv, games, logg
     ...config.display,
     night: config.night,
     games: games !== undefined,
+    phoneApp: phone !== undefined,
     serverVersion: String(startedAt),
   }));
 
@@ -108,11 +144,28 @@ export async function buildApp({ config, sources, system, setup, tv, games, logg
   });
 
   app.get('/api/photos', async (): Promise<Sourced<Photo[]>> => {
-    const stored = await sources.photos.get();
+    const stored = await (phone && phone.uploads.list().length > 0
+      ? // Photos from phones show even while the album can't be reached.
+        sources.photos
+          .get()
+          .catch(() => ({ data: [] as StoredPhoto[], fetchedAt: new Date().toISOString(), stale: true, source: 'photos' }))
+      : sources.photos.get());
+    const hidden = phone?.uploads.hiddenIds();
+    const all = [...(phone?.uploads.list() ?? []), ...stored.data].filter((p) => !hidden?.has(p.id));
     return {
       ...stored,
-      // `source` is internal sync bookkeeping; the display gets just what it draws.
-      data: stored.data.map(({ source: _source, ...p }) => ({ ...p, url: `/photos/${p.id}.jpg`, blurUrl: `/photos/${p.id}.blur.jpg` })),
+      // `source` and the upload fields are internal bookkeeping; the display gets just what it draws.
+      data: all.map((p) => ({
+        id: p.id,
+        width: p.width,
+        height: p.height,
+        takenAt: p.takenAt,
+        caption: p.caption,
+        focusX: p.focusX,
+        focusY: p.focusY,
+        url: `/photos/${p.id}.jpg`,
+        blurUrl: `/photos/${p.id}.blur.jpg`,
+      })),
     };
   });
 
@@ -140,8 +193,11 @@ export async function buildApp({ config, sources, system, setup, tv, games, logg
   });
 
   const display = registerHeartbeat(app);
+  app.decorate('displayStatus', display);
   if (setup) registerSetupRoutes(app, setup);
   if (games) registerGameRoutes(app, games.library, games.launcher);
+  if (stream) stream.register(app);
+  if (phone) registerPairingRoutes(app, phone.pairing, phone.baseUrl);
 
   // `ok` is about data (false while offline with nothing cached); the watchdog only needs this to answer,
   // plus `display.lastSeenSecondsAgo` to know the screen is still drawing.
@@ -172,6 +228,13 @@ export async function buildApp({ config, sources, system, setup, tv, games, logg
   }
 
   return app;
+}
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    /** The display's last heartbeat (what it shows, how long ago); null before the first one. */
+    displayStatus?: () => DisplayStatus | null;
+  }
 }
 
 export interface DisplayStatus {

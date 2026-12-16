@@ -1,9 +1,9 @@
 /**
  * Todoist client: the household's shared lists (groceries, chores) for the Home screen.
  *
- * Read-only by design: only GET requests, to Todoist's API v1. Items are ticked off in the Todoist app and simply
- * disappear from the display. Each section of a chosen project becomes one list ("Home" → Grocery, Chores); a
- * project without sections is one list. Subtasks are left out.
+ * The display only reads (GET). The phone app also writes, through addTask/closeTask/reopenTask below: adding an
+ * item, ticking it off, and undoing that. Each section of a chosen project becomes one list ("Home" → Grocery,
+ * Chores); a project without sections is one list. Subtasks are left out.
  *
  * The API token is a secret: it is sent only in the Authorization header and never logged or put in an error.
  */
@@ -49,7 +49,13 @@ export type TodoistTask = z.infer<typeof taskSchema>;
 
 /** Validates the disk cache (our own shape). */
 export const todoListsSchema: z.ZodType<TodoList[]> = z.array(
-  z.object({ id: z.string(), name: z.string(), items: z.array(z.object({ id: z.string(), title: z.string() })) }),
+  z.object({
+    id: z.string(),
+    name: z.string(),
+    items: z.array(z.object({ id: z.string(), title: z.string() })),
+    projectId: z.string().optional(),
+    sectionId: z.string().nullable().optional(),
+  }),
 );
 
 /** "Home 🏡" and "home" are the same list: compare letters and digits only, any case. */
@@ -80,10 +86,11 @@ export function buildLists(
   const projectLists = (p: TodoistProject): TodoList[] => {
     const own = liveSections.filter((s) => s.project_id === p.id);
     const loose = items((t) => t.project_id === p.id && !t.section_id);
-    if (own.length === 0) return [{ id: p.id, name: p.name, items: loose }];
+    const whole = { id: p.id, name: p.name, items: loose, projectId: p.id, sectionId: null };
+    if (own.length === 0) return [whole];
     return [
-      ...(loose.length ? [{ id: p.id, name: p.name, items: loose }] : []),
-      ...own.map((s) => ({ id: s.id, name: s.name, items: items((t) => t.section_id === s.id) })),
+      ...(loose.length ? [whole] : []),
+      ...own.map((s) => ({ id: s.id, name: s.name, items: items((t) => t.section_id === s.id), projectId: p.id, sectionId: s.id })),
     ];
   };
 
@@ -106,7 +113,13 @@ export function buildLists(
       warn(`Todoist: no section "${sectionName}" in "${project.name}" (TODOIST_LISTS)`);
       continue;
     }
-    out.push({ id: section.id, name: section.name, items: items((t) => t.section_id === section.id) });
+    out.push({
+      id: section.id,
+      name: section.name,
+      items: items((t) => t.section_id === section.id),
+      projectId: project.id,
+      sectionId: section.id,
+    });
   }
   // The same list asked for twice ("Home" and "Home/Grocery") is shown once.
   return out.filter((l, i) => out.findIndex((o) => o.id === l.id) === i);
@@ -152,4 +165,76 @@ export async function fetchTodoLists({ token, lists, fetchImpl = fetch, warn }: 
     getAll('/tasks', taskSchema, token, fetchImpl),
   ]);
   return buildLists(projects, sections, tasks, lists, warn);
+}
+
+// ---------- Writes (the phone app) ----------
+
+/** Todoist ids are short alphanumeric strings; anything else never reaches a URL. */
+const TODOIST_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+async function post(path: string, token: string, body: unknown, fetchImpl: typeof fetch): Promise<Response> {
+  const res = await fetchImpl(API + path, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (res.status === 401 || res.status === 403) {
+    throw new Error(`Todoist rejected the API token (HTTP ${res.status}): check TODOIST_API_TOKEN`);
+  }
+  if (!res.ok) throw new Error(`Todoist ${path.replace(/\/[A-Za-z0-9_-]+\//, '/…/')} responded ${res.status}`);
+  return res;
+}
+
+export interface NewTask {
+  content: string;
+  projectId: string;
+  sectionId: string | null;
+  /** Shown under the item in Todoist, e.g. "Added by Riya with Ourglass". */
+  description?: string;
+}
+
+/** Adds one item to a list. Returns the new task's id. */
+export async function addTask(token: string, task: NewTask, fetchImpl: typeof fetch = fetch): Promise<string> {
+  if (!TODOIST_ID.test(task.projectId) || (task.sectionId !== null && !TODOIST_ID.test(task.sectionId))) {
+    throw new Error('Todoist: invalid list id');
+  }
+  const content = task.content.trim();
+  if (!content || content.length > 500) throw new Error('Todoist: an item needs 1 to 500 characters');
+  const res = await post(
+    '/tasks',
+    token,
+    {
+      content,
+      project_id: task.projectId,
+      ...(task.sectionId ? { section_id: task.sectionId } : {}),
+      ...(task.description ? { description: task.description } : {}),
+    },
+    fetchImpl,
+  );
+  return z.object({ id: z.string() }).parse(await res.json()).id;
+}
+
+/** Ticks an item off. */
+export async function closeTask(token: string, id: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+  if (!TODOIST_ID.test(id)) throw new Error('Todoist: invalid item id');
+  await post(`/tasks/${id}/close`, token, undefined, fetchImpl);
+}
+
+/** Undoes closeTask. */
+export async function reopenTask(token: string, id: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+  if (!TODOIST_ID.test(id)) throw new Error('Todoist: invalid item id');
+  await post(`/tasks/${id}/reopen`, token, undefined, fetchImpl);
+}
+
+/** Removes an item outright (Undo of an add). */
+export async function deleteTask(token: string, id: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+  if (!TODOIST_ID.test(id)) throw new Error('Todoist: invalid item id');
+  const res = await fetchImpl(`${API}/tasks/${id}`, {
+    method: 'DELETE',
+    headers: { authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (res.status === 401 || res.status === 403) throw new Error(`Todoist rejected the API token (HTTP ${res.status})`);
+  if (!res.ok && res.status !== 404) throw new Error(`Todoist delete responded ${res.status}`);
 }

@@ -113,9 +113,16 @@ export class Fader {
   /** Photos that failed to load in a row: retry quickly at first, then back off (never a tight loop). */
   private failures = 0;
 
-  private async advance(): Promise<void> {
+  /** Shows this photo now (sent from a phone); the rotation carries on from there. False if it isn't here yet. */
+  show(id: string): boolean {
+    if (!this.photos.has(id)) return false;
+    void this.advance(id);
+    return true;
+  }
+
+  private async advance(chosen?: string): Promise<void> {
     const generation = ++this.generation;
-    const id = this.bag.next();
+    const id = chosen ?? this.bag.next();
     const photo = id ? this.photos.get(id) : undefined;
     if (!photo) return;
     this.schedule(this.intervalMs);

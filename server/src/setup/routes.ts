@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { quietRequests, registerHeartbeat, release, startedAt } from '../app.js';
+import { quietRequests, refuseTunnelled, registerHeartbeat, release, startedAt } from '../app.js';
 import type { SetupManager } from './setup.js';
 
 const isLoopback = (ip: string) => ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
@@ -61,6 +61,7 @@ export async function buildSetupOnlyApp({
   logger?: boolean | { level: string };
 }): Promise<FastifyInstance> {
   const app = Fastify({ logger, logController: quietRequests() });
+  refuseTunnelled(app);
   app.addHook('onSend', async (req, reply) => {
     if (req.url.startsWith('/api/')) reply.header('cache-control', 'no-store');
   });

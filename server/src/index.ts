@@ -1,19 +1,29 @@
 import path from 'node:path';
 import type { CalendarEvent, TodoList, Weather } from '../../shared/types.js';
+import { formatTime, setClockFormat } from '../../shared/format.js';
 import { buildApp, type Sources } from './app.js';
+import { Assistant } from './assistant.js';
 import { CachedSource } from './cache.js';
 import { CalDavClient } from './calendar/caldav.js';
 import { fetchFeedEvents } from './calendar/feeds.js';
-import { calendarEventsSchema, fetchHouseholdEvents } from './calendar/household.js';
+import { calendarEventsSchema, fetchHouseholdEvents, mergeEvents } from './calendar/household.js';
+import { EventWriter } from './calendar/write.js';
 import { sampleEvents } from '../../shared/sample.js';
 import { type Config, loadConfig } from './config.js';
+import { DisplayStream } from './display-stream.js';
 import { loadEnv } from './env.js';
+import { AccessVerifier } from './phone/access.js';
+import { buildPhoneApp } from './phone/app.js';
+import { DeviceStore, PairingCodes } from './phone/devices.js';
+import { EventReminders, PushService } from './phone/push.js';
+import { UploadStore } from './phone/uploads.js';
+import { SettingsStore } from './settings-store.js';
 import { CombinedAlbumClient, FolderAlbumClient } from './photos/folder.js';
 import { type AlbumClient, ICloudAlbumClient } from './photos/icloud.js';
 import { downloadImage, type StoredPhoto, storedPhotosSchema, syncAlbum } from './photos/library.js';
 import { processPhoto } from './photos/process.js';
 import { buildSetupOnlyApp } from './setup/routes.js';
-import { DEFAULT_SETUP_PORT, SetupManager } from './setup/setup.js';
+import { DEFAULT_SETUP_PORT, lanAddress, SetupManager } from './setup/setup.js';
 import { SystemMonitor } from './system.js';
 import { CecController, readHdmiConnected } from './tv/cec.js';
 import { TvManager } from './tv/tv.js';
@@ -230,6 +240,31 @@ function gamesMode() {
   return { library, launcher };
 }
 
+// The live channel to the display: the phone app's remote, refreshes and toasts.
+const stream = new DisplayStream();
+
+// The family phone app (PHONE_APP=on): its stores are made here, its own listener further down.
+// A damaged phone file must never take the TV down with it: the phone app stays off and the log says why.
+const phone = config.phone.enabled
+  ? await phoneStores().catch((err: unknown) => {
+      console.error(`phone app off: ${(err as Error).message}`);
+      return undefined;
+    })
+  : undefined;
+
+async function phoneStores() {
+  const devices = new DeviceStore(path.join(config.phone.dir, 'devices.json'));
+  await devices.load();
+  const uploads = new UploadStore({
+    photosDir: config.photos.dir,
+    stateFile: path.join(config.phone.dir, 'uploads.json'),
+    process: processPhoto,
+  });
+  await uploads.load();
+  const baseUrl = () => config.phone.url ?? `http://${lanAddress()}:${config.phone.port}`;
+  return { devices, uploads, pairing: new PairingCodes(), baseUrl };
+}
+
 const app = await buildApp({
   config,
   logger: { level: config.logLevel },
@@ -237,7 +272,9 @@ const app = await buildApp({
   system,
   setup,
   tv: () => tv?.status() ?? null,
+  stream,
   ...(games ? { games } : {}),
+  ...(phone ? { phone } : {}),
 });
 
 // TV on/off over HDMI-CEC: wakes the TV after a reboot (during the "on" hours) and follows the schedule.
@@ -249,8 +286,100 @@ const tv = config.tv.control
       log: (m) => app.log.info(m),
       busy: () => games?.launcher.busy() ?? false,
       hdmi: () => readHdmiConnected(),
+      onWakeFailed: () =>
+        void push?.notify('tv', {
+          title: 'The TV didn’t switch on',
+          body: 'It may be in deep standby. Switch it on once with its own remote.',
+          tag: 'tv-wake',
+        }),
     }).start()
   : null;
+
+// ---------- The family phone app: its own listener (the only port a tunnel may point at) ----------
+
+const push = phone
+  ? new PushService({
+      file: path.join(config.phone.dir, 'vapid.json'),
+      subject: phone.baseUrl(),
+      devices: phone.devices,
+      log: (m) => app.log.warn(m),
+    })
+  : null;
+if (push) await push.init();
+
+const reminders =
+  phone && push
+    ? new EventReminders({
+        push,
+        events: async () => {
+          const results = await Promise.allSettled(sources.events.map((s) => s.get()));
+          return mergeEvents(results.flatMap((r) => (r.status === 'fulfilled' ? [r.value.data] : [])));
+        },
+        people: () => ({ you: config.names.you, partner: config.names.partner, kids: config.names.kids, family: config.names.family }),
+        formatTime: (iso) => {
+          setClockFormat(config.display.clock);
+          return formatTime(new Date(iso), config.timezone);
+        },
+        log: (m) => app.log.warn(m),
+      }).start()
+    : null;
+
+const phoneApp = phone ? await startPhoneApp(phone) : null;
+
+async function startPhoneApp(stores: NonNullable<typeof phone>) {
+  const { accounts, serverUrl, hidden, meals } = config.calendar;
+  const events =
+    accounts.length > 0
+      ? new EventWriter({
+          accounts: accounts.map((a) => ({ person: a.person, client: new CalDavClient(a.username, a.password, serverUrl) })),
+          skip: [...hidden, ...meals],
+          timezone: () => config.timezone,
+        })
+      : null;
+  const settings = new SettingsStore({
+    envFile: ENV_FILE,
+    config,
+    onLive: () => stream.send({ type: 'config' }),
+    // Answer the phone first, then restart with the new settings (exit 75, as after the setup page).
+    onRestart: () => setTimeout(restartAfterSetup, 400).unref(),
+  });
+  const access = config.phone.access
+    ? new AccessVerifier({ teamDomain: config.phone.access.teamDomain, aud: config.phone.access.aud, log: (m) => app.log.warn(m) })
+    : null;
+  if (!access && config.phone.url)
+    app.log.warn('phone: PHONE_URL is set without Cloudflare Access (CF_ACCESS_TEAM): only device keys protect it');
+  const phoneServer = await buildPhoneApp({
+    config,
+    devices: stores.devices,
+    pairing: stores.pairing,
+    access,
+    stream,
+    sources,
+    settings,
+    uploads: stores.uploads,
+    events,
+    assistant: config.phone.assistant.apiKey ? new Assistant(config.phone.assistant.apiKey, config.phone.assistant.model) : null,
+    push,
+    tv: tv
+      ? {
+          wake: () => tv.wakeWithRetry(),
+          off: () => tv.switchOff(),
+          status: () => ({ control: true, lastAction: tv.status().lastAction }),
+        }
+      : null,
+    display: () => {
+      const d = app.displayStatus?.();
+      return d ? { view: d.view, lastSeenSecondsAgo: d.lastSeenSecondsAgo } : null;
+    },
+    staticDir: path.join(path.dirname(config.staticDir), 'phone'),
+    thumbsDir: path.join(config.dataDir, 'cache', 'thumbs'),
+    baseUrl: stores.baseUrl,
+    logger: { level: config.logLevel },
+  });
+  await phoneServer.listen({ port: config.phone.port, host: config.phone.host });
+  app.log.info(`phone app: listening on ${config.phone.host}:${config.phone.port} (${stores.baseUrl()}/app/)`);
+  return phoneServer;
+}
 
 // Graceful shutdown so systemd restarts are clean.
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
@@ -260,6 +389,9 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     tv?.stop();
     games?.launcher.close(); // a game keeps running; the next server picks it up
     void setup.stop();
+    reminders?.stop();
+    stream.close();
+    void phoneApp?.close();
     // Never hang on shutdown: systemd would wait 90 s before killing us.
     setTimeout(() => process.exit(1), 5_000).unref();
     app.close().then(

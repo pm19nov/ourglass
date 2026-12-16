@@ -138,6 +138,10 @@ export interface Display {
   /** Slide to the next (1) or previous (-1) screen, with nothing selected. */
   flick(step: 1 | -1): void; /** Hold the photo still while something covers the display (a game). */
   pause(paused: boolean): void;
+  /** Jump to a screen (from a phone), held as if chosen with the remote. */
+  show(view: ViewName): void;
+  /** Show this photo now (from a phone). False if the photo list doesn't have it yet. */
+  showPhoto(id: string): boolean;
 }
 
 export interface DisplayOptions {
@@ -353,7 +357,7 @@ export function createDisplay(opts: DisplayOptions = { onSettings: null }): Disp
     const nodes = renderDetail(last, key, {
       stats: lastStats?.stats ?? null,
       unit: last.config.temperatureUnit,
-      settings: opts.onSettings !== null,
+      settings: opts.onSettings === null ? null : last.config.phoneApp ? 'phone' : 'setup',
     });
     if (!nodes) {
       // It's gone (removed from the calendar or the list): back to selecting.
@@ -516,7 +520,28 @@ export function createDisplay(opts: DisplayOptions = { onSettings: null }): Disp
     refreshStats();
   }
 
-  return { element, update, current: () => shown, system, flick, pause: (p) => fader.pause(p) };
+  /** A screen chosen from a phone: like the remote's carousel, nothing selected, back to the schedule later. */
+  function show(view: ViewName): void {
+    if (!last) return;
+    clearTimeout(idleTimer);
+    mode = { kind: 'browse' };
+    beforePages = null;
+    const until = manual?.until === Number.POSITIVE_INFINITY ? manual.until : last.now.getTime() + MANUAL_HOLD_MS;
+    manual = { view, until };
+    update({ ...last, now: new Date(last.now.getTime()) });
+    refreshStats();
+  }
+
+  return {
+    element,
+    update,
+    current: () => shown,
+    system,
+    flick,
+    pause: (p) => fader.pause(p),
+    show,
+    showPhoto: (id) => fader.show(id),
+  };
 }
 
 // ---------- today ----------

@@ -180,14 +180,34 @@ disappear from the screen.
 
 Shared lists such as groceries and chores, on the Home screen beside the clock. Each list shows up to five items
 ("+N more" past that) and how many are left; a finished list says "All done ✨", and the pane hides when every list
-is empty. It is read-only: tick items off in the Todoist app and they leave the screen within about three minutes.
+is empty. Tick items off in the Todoist app and they leave the screen within about three minutes; with the
+[phone app](phone-app.md), add and tick them there and the TV shows it at once.
 
 | Variable | Default | |
 |---|---|---|
-| `TODOIST_API_TOKEN` | *(none)* | Todoist on the web (not the phone app) → **Settings → Integrations → Developer → API token**. Works on the free Beginner plan. **A secret:** it can read and change everything in that Todoist account; Ourglass only ever reads. Not the calendar ("iCal") link on the same page: that one only has dated tasks. |
+| `TODOIST_API_TOKEN` | *(none)* | Todoist on the web (not the phone app) → **Settings → Integrations → Developer → API token**. Works on the free Beginner plan. **A secret:** it can read and change everything in that Todoist account. The display only reads; the phone app adds, ticks off and (for Undo) removes items in the lists shown, and nothing else. Not the calendar ("iCal") link on the same page: that one only has dated tasks. |
 | `TODOIST_LISTS` | *(every shared project)* | Which lists, in order: `Home` (each section of the project is a list) or `Home/Grocery` (one section), comma-separated. Emoji and case don't matter (`home` finds "Home 🏡"). A name that matches nothing is logged once and skipped. |
 
 Subtasks are left out, and so are checked items. Up to three lists fit side by side.
+
+## Phone app
+
+A small app on everyone's phone: a remote, the lists, adding events, sending photos, and these settings. Off by
+default; setup, Cloudflare and iPhone steps are in [phone-app.md](phone-app.md).
+
+| Setting | Default | |
+|---|---|---|
+| `PHONE_APP` | `off` | `on` starts the phone app's own listener, and the TV's settings card shows a QR code to pair a phone instead of the setup page. |
+| `PHONE_HOST` | `127.0.0.1` | `127.0.0.1` when phones come through a tunnel (`PHONE_URL`); `0.0.0.0` for home Wi-Fi only. |
+| `PHONE_PORT` | `8789` | The phone app's port. Must differ from `PORT`. **The only port a tunnel may point at.** |
+| `PHONE_URL` | *(none)* | The address phones use, e.g. `https://home.example.com` (no path). Goes into the pairing QR codes and invites. Required when `PHONE_HOST` is `127.0.0.1`. |
+| `CF_ACCESS_TEAM` | *(none)* | Your Cloudflare Zero Trust team name (`myhome` or `myhome.cloudflareaccess.com`). With `CF_ACCESS_AUD`, every request must carry a token Cloudflare signed for that Access application. Set both or neither. |
+| `CF_ACCESS_AUD` | *(none)* | The Access application's **Application Audience (AUD) Tag**. |
+| `ANTHROPIC_API_KEY` | *(none)* | Optional: type a sentence instead of filling in a form. **A secret.** The sentence, today's date, the time zone, the family's names and the list names go to Anthropic; nothing else. Paid per use. |
+| `ASSISTANT_MODEL` | `claude-opus-5-5` | The Claude model for sentences. If it declines a request, Anthropic retries on a fallback model in the same call. |
+
+The phone app keeps its own state in `<DATA_DIR>/phone/` (paired phones as key hashes, the notification keys,
+which photos are hidden; all owner-only), and photos sent from phones in `<DATA_DIR>/photos/` as `u-….jpg`.
 
 ## Games mode
 
@@ -216,7 +236,7 @@ Month screen through the next 6 months (↓ from any screen opens next month; a 
 |---|---|---|
 | `PORT` | `8787` | |
 | `HOST` | `127.0.0.1` | Keep it local. `0.0.0.0` exposes your calendar to your whole network, and there is no login. |
-| `DATA_DIR` | `./data` | Caches and processed photos. Safe to delete: everything is rebuilt on the next sync. |
+| `DATA_DIR` | `./data` | Caches and processed photos, rebuilt on the next sync if deleted, except what came from phones: `phone/` (paired phones) and the photos sent from them (`photos/u-*.jpg`). |
 | `SETUP_PORT` | `8788` | The phone setup page's port. Open on your network only while setup is active. |
 | `LOG_LEVEL` | `info` | `fatal`, `error`, `warn`, `info`, `debug` or `trace`. |
 | `CALDAV_URL` | `https://caldav.icloud.com/` | Any standard CalDAV server should work. |

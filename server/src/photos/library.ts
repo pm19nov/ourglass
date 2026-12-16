@@ -38,6 +38,8 @@ export const storedPhotosSchema: z.ZodType<StoredPhoto[]> = z.array(
 );
 
 const PHOTO_FILE = /^([A-Za-z0-9-]{1,100})(\.blur)?\.jpg$/;
+/** Photos sent from a phone (server/src/phone/uploads.ts) share the folder; the album sync never removes them. */
+export const UPLOAD_ID_PREFIX = 'u-';
 export const MAX_DOWNLOAD_BYTES = 30 * 1024 * 1024;
 
 export const photoFile = (dir: string, id: string) => path.join(dir, `${id}.jpg`);
@@ -125,7 +127,7 @@ export async function syncAlbum({ client, dir, previous, download, process, log 
   const keep = new Set(result.map((p) => p.id));
   for (const name of await readdir(dir)) {
     const match = PHOTO_FILE.exec(name);
-    if ((match && !keep.has(match[1]!)) || name.endsWith('.jpg.tmp')) {
+    if ((match && !keep.has(match[1]!) && !match[1]!.startsWith(UPLOAD_ID_PREFIX)) || name.endsWith('.jpg.tmp')) {
       await rm(path.join(dir, name), { force: true });
     }
   }
