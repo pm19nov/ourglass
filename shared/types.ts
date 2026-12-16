@@ -88,7 +88,7 @@ export interface Photo {
   focusY: number;
 }
 
-/** One unchecked item on a household list (a Todoist task). Read-only: items are ticked off in the Todoist app. */
+/** One unchecked item on a household list (a Todoist task). Ticked off in Todoist or from a paired phone. */
 export interface TodoItem {
   id: string;
   title: string;
@@ -99,6 +99,9 @@ export interface TodoList {
   id: string;
   name: string;
   items: TodoItem[];
+  /** Where a new item for this list goes in Todoist (the phone app adds items). */
+  projectId?: string;
+  sectionId?: string | null;
 }
 
 export type ViewName = 'today' | 'week' | 'month' | 'ambient';
@@ -130,6 +133,8 @@ export interface DisplayConfig {
   worldClocks: WorldClock[];
   /** Games mode is on (GAMES=on): the controller's Xbox / PS button opens the games shelf. */
   games: boolean;
+  /** The phone app is on (PHONE_APP=on): ⚙ on the device card shows "Add a phone" instead of the setup page. */
+  phoneApp?: boolean;
   /** Changes on every server start; the display reloads itself when it changes (new code or settings). */
   serverVersion: string;
 }

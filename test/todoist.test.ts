@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../server/src/config.js';
+import type { TodoList } from '../shared/types.js';
 import {
   buildLists,
   fetchTodoLists,
@@ -71,9 +72,21 @@ const tasks = [
   task('t7', 'trip', null, 'Passports'),
 ];
 
+/** What the display draws; where new items go is checked on its own below. */
+const shape = ({ id, name, items }: TodoList) => ({ id, name, items });
+
 describe('buildLists', () => {
+  it('remembers where a new item for each list goes (project, and section if any)', () => {
+    const lists = buildLists(projects, sections, tasks, ['Home', 'Work']);
+    expect(lists.map((l) => [l.id, l.projectId, l.sectionId])).toEqual([
+      ['grocery', 'home', 'grocery'],
+      ['chores', 'home', 'chores'],
+      ['work', 'work', null],
+    ]);
+  });
+
   it('shows every shared project by default: one list per section, in Todoist order, items trimmed', () => {
-    expect(buildLists(projects, sections, tasks, [])).toEqual([
+    expect(buildLists(projects, sections, tasks, []).map(shape)).toEqual([
       {
         id: 'grocery',
         name: 'Grocery',
@@ -100,7 +113,7 @@ describe('buildLists', () => {
     expect(buildLists(projects, sections, tasks, ['home/chores', 'Trip Packing']).map((l) => l.name)).toEqual(['Chores', 'Trip packing']);
     expect(buildLists(projects, sections, tasks, ['Home']).map((l) => l.name)).toEqual(['Grocery', 'Chores']);
     // A private project can be chosen by name.
-    expect(buildLists(projects, sections, tasks, ['Work'])).toEqual([
+    expect(buildLists(projects, sections, tasks, ['Work']).map(shape)).toEqual([
       { id: 'work', name: 'Work', items: [{ id: 't6', title: 'Quarterly report' }] },
     ]);
   });
@@ -124,7 +137,7 @@ describe('buildLists', () => {
   });
 
   it('keeps an empty section, so the display can say it is done', () => {
-    expect(buildLists(projects, sections, [], ['Home/Grocery'])).toEqual([{ id: 'grocery', name: 'Grocery', items: [] }]);
+    expect(buildLists(projects, sections, [], ['Home/Grocery']).map(shape)).toEqual([{ id: 'grocery', name: 'Grocery', items: [] }]);
   });
 });
 
@@ -150,7 +163,7 @@ describe('fetchTodoLists', () => {
     }) as typeof fetch;
 
     const lists = await fetchTodoLists({ token: FAKE_TOKEN, lists: [], fetchImpl });
-    expect(lists).toEqual([
+    expect(lists.map(shape)).toEqual([
       {
         id: 'grocery',
         name: 'Grocery',

@@ -7,5 +7,6 @@
     "types": ["vite/client"],
     "noEmit": true
   },
-  "include": ["web/src/**/*.ts", "shared/**/*.ts"]
+  "include": ["web/src/**/*.ts", "phone/src/**/*.ts", "shared/**/*.ts"],
+  "exclude": ["phone/src/sw.ts"]
 }

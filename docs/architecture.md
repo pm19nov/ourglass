@@ -14,7 +14,15 @@ Ourglass is a small Node server and a framework-free web page, both written in T
  Todoist       ─┘
                     SystemMonitor ──► /api/system            └─ watchdog (separate process)
                                                                  reads /api/health every 15 s
+
+ phones ──► (Cloudflare Tunnel + Access) ──► phone listener :8789 ──► Todoist, iCloud, photos, .env
+                                              /app/, /api/phone/*        │
+                                                                         └─► /api/display/stream (SSE) ──► the display
 ```
+
+The phone app ([phone-app.md](phone-app.md)) has **its own listener**. The main one trusts requests from this device
+(the display, `npm run setup`), and a tunnel's requests also come from this device, so the main listener refuses any
+request carrying Cloudflare's headers, and a tunnel must point only at the phone port.
 
 ## Code layout
 
@@ -28,7 +36,11 @@ Ourglass is a small Node server and a framework-free web page, both written in T
 | `server/src/setup/` | Phone setup: the session with its one-time code and temporary network listener (`setup.ts`), the settings page (`page.ts`), safe `.env` editing (`envfile.ts`), routes and the first-run server (`routes.ts`). |
 | `scripts/install-pi.sh` | The one-line Raspberry Pi installer (also the updater). CI runs it on arm64 Linux. |
 | `scripts/deploy.sh`, `scripts/pack-release.mjs` | `npm run deploy`: build here, pack a release, switch the Pi to it over SSH. |
-| `server/src/todoist.ts` | The household lists from Todoist (GET only): projects, sections and open tasks, turned into lists. `shared/lists.ts` picks their emoji and what fits on screen. |
+| `server/src/todoist.ts` | The household lists from Todoist: projects, sections and open tasks, turned into lists; and the phone app's writes (add, close, reopen, delete). `shared/lists.ts` picks their emoji and what fits on screen. |
+| `server/src/phone/` | The phone app's listener (`app.ts`: every route, roles, CSRF, rate limits), paired phones and pairing codes (`devices.ts`), Cloudflare Access token checks (`access.ts`), photos from phones (`uploads.ts`), Web Push and event reminders (`push.ts`), the TV's pairing card (`pairing-routes.ts`). Roles and limits shared with the app are in `shared/phone.ts`. |
+| `server/src/calendar/write.ts`, `server/src/assistant.ts`, `server/src/settings-store.ts` | Adding events to iCloud (and Undo); a typed sentence turned into an event or list items (Claude API, structured output); settings saved from a phone, applied live or with a restart. |
+| `server/src/display-stream.ts` | Server-sent events to the display (this device only): remote keys, screen changes, refreshes, toasts, a photo to show. |
+| `phone/` | The phone app itself: an installable web app (`vite.phone.config.ts` builds it into `dist/phone`), framework-free like the display, with a service worker (`phone/src/sw.ts`) for offline start and notifications. |
 | `server/src/system.ts` | CPU, memory, temperature and Pi power flags, read from `/proc` and `/sys`. |
 | `server/src/watchdog.ts` | The watchdog's decision logic (pure, tested). `cli/watchdog.ts` runs it. |
 | `web/src/main.ts` | Polling, the minute clock, heartbeat and self-healing on the page. |
@@ -83,7 +95,13 @@ All endpoints are `GET`, return JSON and send `Cache-Control: no-store`, except 
 | `/api/health` | Every source's `fetchedAt`, `stale` and `lastError`; the display's last heartbeat; the device stats; server memory and uptime. |
 | `POST /api/heartbeat` | Sent by the display every 30 s, but only while renders are succeeding. Body: `{view, heapMb, uptimeSeconds}`, at most 1 KB. |
 
+| `/api/display/stream` | Server-sent events for the display, only from this device: `key`, `view`, `refresh`, `config`, `photo`, `toast`. |
+| `/api/phone-pairing`, `/api/phone-pairing/qr.svg` | With the phone app on: the TV's pairing card. `POST …/start` and `…/stop`, only from this device. |
+
 `Sourced<T>` is `{ data: T, fetchedAt: ISO, stale: boolean, source: string }`. The types are in `shared/types.ts`.
+
+The phone listener's API (`/api/phone/*`) is described in `server/src/phone/app.ts`. Every route checks the phone's
+role (`shared/phone.ts`); every change needs the `x-ourglass: 1` header and a same-site `Origin`.
 
 ## Self-healing
 
@@ -156,8 +174,10 @@ mode.
 
 ## Testing
 
-`npm test` runs 210+ Vitest tests, mostly on the data layer: time zones and DST, recurrence, all-day and multi-day
+`npm test` runs 490+ Vitest tests, mostly on the data layer: time zones and DST, recurrence, all-day and multi-day
 events, the agenda, the schedule, the caches (offline, timeouts, corrupt files), the iCloud and CalDAV clients against
-recorded responses, photo sync and processing, configuration, the system parsers and the watchdog decisions.
+recorded responses, photo sync and processing, configuration, the system parsers and the watchdog decisions. The phone
+app's listener is tested end to end through Fastify's `inject`: pairing, roles, CSRF, rate limits, the tunnel guard,
+retried actions, photo uploads, settings, and that no key or token ever reaches the logs.
 
 To see the display at any moment, open `?demo=1&at=2026-12-24T18:00&view=week`.

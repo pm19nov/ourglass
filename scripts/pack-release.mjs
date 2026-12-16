@@ -10,7 +10,16 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-export const RELEASE_FILES = ['dist/node', 'dist/web', 'deploy', 'package.json', 'package-lock.json', '.env.example', '.nvmrc'];
+export const RELEASE_FILES = [
+  'dist/node',
+  'dist/web',
+  'dist/phone',
+  'deploy',
+  'package.json',
+  'package-lock.json',
+  '.env.example',
+  '.nvmrc',
+];
 const RELEASE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 const args = process.argv.slice(2);

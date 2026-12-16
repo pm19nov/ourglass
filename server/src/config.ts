@@ -160,11 +160,71 @@ const schema = z
         .regex(/^[A-Za-z0-9_:=,.-]{1,80}$/, 'Must be an ALSA device name, e.g. hdmi:CARD=vc4hdmi0,DEV=0')
         .optional(),
     ),
+    PHONE_APP: choice<'on' | 'off'>('PHONE_APP', { on: 'on', off: 'off' }, 'off'),
+    PHONE_PORT: z.coerce.number().int().min(1).max(65535).default(8789),
+    PHONE_HOST: z
+      .string()
+      .trim()
+      .default('127.0.0.1')
+      .refine(
+        (v) => /^(\d{1,3}\.){3}\d{1,3}$|^::1?$/.test(v),
+        'Must be an IP address: 127.0.0.1 (through a tunnel) or 0.0.0.0 (home Wi-Fi)',
+      ),
+    PHONE_URL: optionalText.pipe(
+      z
+        .string()
+        .regex(/^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?\/?$/, 'Must be just the address, e.g. https://ourglass.example.com (no path)')
+        .transform((v) => v.replace(/\/$/, ''))
+        .optional(),
+    ),
+    CF_ACCESS_TEAM: optionalText.pipe(
+      z
+        .string()
+        .regex(
+          /^[a-z0-9-]{1,63}(\.cloudflareaccess\.com)?$/,
+          'Must be your Cloudflare Zero Trust team name, e.g. "myhome" (myhome.cloudflareaccess.com)',
+        )
+        .optional(),
+    ),
+    CF_ACCESS_AUD: optionalText.pipe(
+      z
+        .string()
+        .regex(/^[a-f0-9]{32,128}$/, 'Must be the Access application\'s "Application Audience (AUD) Tag" (a long hex string)')
+        .optional(),
+    ),
+    ANTHROPIC_API_KEY: optionalText.pipe(
+      z
+        .string()
+        .regex(/^[A-Za-z0-9_-]{20,300}$/, 'Must be an Anthropic API key from platform.claude.com')
+        .optional(),
+    ),
+    ASSISTANT_MODEL: z
+      .string()
+      .trim()
+      .regex(/^claude-[a-z0-9-]{1,60}$/, 'Must be a Claude model id, e.g. claude-opus-5-5')
+      .default('claude-opus-5-5'),
     CALDAV_URL: z.string().url().default('https://caldav.icloud.com/'),
     PHOTO_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(3600).default(30),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   })
   .superRefine((e, ctx) => {
+    if (!!e.CF_ACCESS_TEAM !== !!e.CF_ACCESS_AUD) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [e.CF_ACCESS_TEAM ? 'CF_ACCESS_AUD' : 'CF_ACCESS_TEAM'],
+        message: 'Set both the Cloudflare Access team name and the application audience tag, or neither',
+      });
+    }
+    if (e.PHONE_APP === 'on' && !e.PHONE_URL && isLoopback(e.PHONE_HOST)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PHONE_URL'],
+        message: 'Phones need a way in: set PHONE_URL (your tunnel address) or PHONE_HOST=0.0.0.0 (home Wi-Fi only)',
+      });
+    }
+    if (e.PHONE_APP === 'on' && e.PHONE_PORT === e.PORT) {
+      ctx.addIssue({ code: 'custom', path: ['PHONE_PORT'], message: 'Must differ from PORT: the phone app has its own listener' });
+    }
     for (const who of ['YOU', 'PARTNER'] as const) {
       const user = e[`ICLOUD_${who}_USER`];
       const pass = e[`ICLOUD_${who}_APP_PASSWORD`];
@@ -177,6 +237,8 @@ const schema = z
       }
     }
   });
+
+export const isLoopback = (host: string) => host === '::1' || host.startsWith('127.');
 
 function isValidTimeZone(tz: string): boolean {
   try {
@@ -231,7 +293,7 @@ export interface Config {
   };
   /** Household lists from Todoist on the Home screen; null token = no lists. */
   lists: {
-    /** Todoist API token (secret). Used only for reading. */
+    /** Todoist API token (secret). Read for the display; written to only from a paired phone (the phone app). */
     todoistToken: string | null;
     /** TODOIST_LISTS: "Project" or "Project/Section" entries; empty = every shared project. */
     todoist: string[];
@@ -248,6 +310,21 @@ export interface Config {
     coverCacheDir: string;
     /** GAMES_AUDIO_DEVICE; null = the TV's HDMI port. */
     audioDevice: string | null;
+  };
+  /** The family phone app (docs/plans/01-family-phone-app.md). */
+  phone: {
+    enabled: boolean;
+    /** Its own listener: the only one a tunnel may point at. */
+    port: number;
+    host: string;
+    /** The public address (PHONE_URL), used in QR codes and invites; null = this device's address on home Wi-Fi. */
+    url: string | null;
+    /** Cloudflare Access in front of PHONE_URL: every request must carry its signed token. Null = not used. */
+    access: { teamDomain: string; aud: string } | null;
+    /** Typing a sentence to add events and items (Claude API). Null key = the plain forms only. */
+    assistant: { apiKey: string | null; model: string };
+    /** Paired phones, uploads, notification keys. */
+    dir: string;
   };
   logLevel: string;
 }
@@ -313,6 +390,23 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       stateDir: path.resolve(e.DATA_DIR, 'games-state'),
       coverCacheDir: path.resolve(e.DATA_DIR, 'cache', 'game-covers'),
       audioDevice: e.GAMES_AUDIO_DEVICE ?? null,
+    },
+    phone: {
+      enabled: e.PHONE_APP === 'on',
+      port: e.PHONE_PORT,
+      host: e.PHONE_HOST,
+      url: e.PHONE_URL ?? null,
+      access:
+        e.CF_ACCESS_TEAM && e.CF_ACCESS_AUD
+          ? {
+              teamDomain: e.CF_ACCESS_TEAM.endsWith('.cloudflareaccess.com')
+                ? e.CF_ACCESS_TEAM
+                : `${e.CF_ACCESS_TEAM}.cloudflareaccess.com`,
+              aud: e.CF_ACCESS_AUD,
+            }
+          : null,
+      assistant: { apiKey: e.ANTHROPIC_API_KEY ?? null, model: e.ASSISTANT_MODEL },
+      dir: path.resolve(e.DATA_DIR, 'phone'),
     },
     logLevel: e.LOG_LEVEL,
   };

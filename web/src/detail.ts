@@ -21,8 +21,8 @@ import type { Ctx } from './main.js';
 export interface DetailExtras {
   stats: SystemStats | null;
   unit: TemperatureUnit;
-  /** Whether OK on the device card opens settings (not in the live demo). */
-  settings: boolean;
+  /** What OK on the device card opens: the setup page, phone pairing (PHONE_APP=on), or nothing (the live demo). */
+  settings: 'setup' | 'phone' | null;
 }
 
 /** The card for a selected thing, or null when it's gone (an event that was removed): the card then closes. */
@@ -336,7 +336,7 @@ function systemCard({ stats: st, settings }: DetailExtras): Node[] {
       ? h(
           'div',
           { class: 'd-action' },
-          h('span', { class: 'd-action-btn' }, '⚙  Change settings'),
+          h('span', { class: 'd-action-btn' }, settings === 'phone' ? '📱  Pair a phone' : '⚙  Change settings'),
           h('span', { class: 'd-action-hint' }, 'Press OK'),
         )
       : null,
