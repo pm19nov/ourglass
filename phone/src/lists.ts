@@ -2,9 +2,15 @@
 import type { PhoneList } from '../../shared/phone.js';
 import { ApiError, get, post, send } from './api.js';
 import type { App } from './main.js';
-import { h, icon, tap, toast } from './ui.js';
+import { itemFace } from '../../shared/people.js';
+import { dot, h, icon, personName, tap, toast } from './ui.js';
 
 export function renderList(view: HTMLElement, app: App, id: string): void {
+  /** Whose it is, as on the TV: "● Priya". */
+  const whose = (it: PhoneList['items'][number]) => {
+    const p = itemFace(it);
+    return p ? h('span', { class: 'item-who' }, dot(p), personName(app.me.people, p)) : null;
+  };
   const title = h('h1', {}, 'List');
   const items = h('ul', { class: 'items' }, h('li', { class: 'skeleton-line' }), h('li', { class: 'skeleton-line' }));
   const input = h('input', {
@@ -53,6 +59,7 @@ export function renderList(view: HTMLElement, app: App, id: string): void {
             icon('check', 18),
           ),
           h('span', { class: 'item-title' }, it.title),
+          whose(it),
         );
         return row;
       }),

@@ -1,19 +1,20 @@
 /**
  * The full-screen cards that open from a selected pane (OK on the TV remote): weather, an event, a day, a list,
  * the device. Each fills one large glass pane; ◀ ▶ step to the neighbouring item and ▲ ▼ scroll (glass.ts).
- * Read-only: nothing here changes a calendar or a list.
+ * Read-only: nothing here changes a calendar or a list (that happens on a phone).
  */
 import { type AgendaItem, daysWithEvents, mealsOn, rangeLabel } from '../../shared/agenda.js';
 import { daysBetween, formatIn } from '../../shared/brief.js';
 import { eventEmoji } from '../../shared/emoji.js';
-import { formatClock, formatTemp } from '../../shared/format.js';
+import { formatClock, formatTemp, formatTime } from '../../shared/format.js';
 import { itemEmoji, listEmoji } from '../../shared/lists.js';
 import { type FocusKey } from '../../shared/select.js';
 import { formatDeviceTemp, systemLevels } from '../../shared/system.js';
 import { zonedToInstant } from '../../shared/time.js';
-import type { SystemStats, TemperatureUnit } from '../../shared/types.js';
+import type { Person, SystemStats, TemperatureUnit } from '../../shared/types.js';
 import { compareZones } from '../../shared/worldClock.js';
 import { h } from './dom.js';
+import { face } from './faces.js';
 import { describeWeather, locationArrow, weatherIcon } from './icons.js';
 import { shortTime, toneClass } from './fader.js';
 import type { Ctx } from './main.js';
@@ -273,31 +274,108 @@ function dayCard(ctx: Ctx, day: string): Node[] {
 function listCard(ctx: Ctx, id: string): Node[] | null {
   const list = ctx.lists.find((l) => l.id === id);
   if (!list) return null;
+  const done = list.done ?? [];
+  const week = list.doneThisWeek ?? 0;
+  const people = ctx.config.people;
+  const head = h(
+    'div',
+    { class: 'd-list-head' },
+    h('span', { class: 'd-list-emoji' }, listEmoji(list.name)),
+    h('span', { class: 'd-title' }, list.name),
+    list.items.length ? h('span', { class: 'd-count' }, `${list.items.length} left`) : null,
+  );
+  const foot = h(
+    'div',
+    { class: 'd-foot' },
+    week ? h('span', { class: 'd-together' }, `✨ ${week} done together this week`) : 'Tick things off on your phone.',
+  );
+
+  /** "added by Priya · 2h ago" / "done by Sam · 9:12 AM": small, for up close. */
+  const meta = (text: string, who: Person | undefined, when: string | undefined, isDone: boolean): HTMLElement | null => {
+    const name = who ? people[who].name : '';
+    const time = when ? (isDone ? formatTime(new Date(when), ctx.tz) : ago(when, ctx.now)) : '';
+    const parts = [name ? `${text} ${name}` : '', time].filter(Boolean);
+    return parts.length ? h('span', { class: 'd-item-meta' }, parts.join(' · ')) : null;
+  };
+  const row = (title: string, opts: { done: boolean; kids?: boolean; inKidsColumn: boolean; meta: HTMLElement | null }) => {
+    const e = itemEmoji(title);
+    return h(
+      'div',
+      { class: `d-item${opts.done ? ' done' : ''}` },
+      opts.done
+        ? h('span', { class: 'd-item-emoji d-check' }, '✓')
+        : e
+          ? h('span', { class: 'd-item-emoji' }, e)
+          : h('span', { class: 'g-item-dot' }),
+      h('span', { class: 'd-item-text' }, h('span', null, title), opts.meta),
+      opts.kids && !opts.inKidsColumn ? face(people, 'kids', 'xs') : null,
+    );
+  };
+
+  const owned = [...list.items, ...done].some((i) => i.for || i.kids);
+  if (!owned) {
+    return [
+      head,
+      list.items.length || done.length
+        ? h(
+            'div',
+            { class: 'd-items' },
+            ...list.items.map((i) => row(i.title, { done: false, inKidsColumn: false, meta: meta('added by', i.by, i.addedAt, false) })),
+            ...done.map((d) => row(d.title, { done: true, inKidsColumn: false, meta: meta('done by', d.by, d.at, true) })),
+          )
+        : h('div', { class: 'd-empty' }, 'All done ✨'),
+      foot,
+    ];
+  }
+
+  // A column per person who has something here, then "Anyone" for the rest.
+  const column = (i: { for?: Person; kids?: boolean }): Person | 'anyone' => i.for ?? (i.kids ? 'kids' : 'anyone');
+  const order: (Person | 'anyone')[] = ['you', 'partner', 'kids', 'anyone'];
+  const columns = order
+    .map((c) => ({
+      c,
+      open: list.items.filter((i) => column(i) === c),
+      done: done.filter((d) => column(d) === c),
+    }))
+    .filter((col) => col.open.length || col.done.length);
   return [
+    head,
     h(
       'div',
-      { class: 'd-list-head' },
-      h('span', { class: 'd-list-emoji' }, listEmoji(list.name)),
-      h('span', { class: 'd-title' }, list.name),
-      list.items.length ? h('span', { class: 'd-count' }, String(list.items.length)) : null,
-    ),
-    list.items.length
-      ? h(
+      { class: 'd-people' },
+      ...columns.map(({ c, open, done: finished }) =>
+        h(
           'div',
-          { class: 'd-items' },
-          ...list.items.map((i) => {
-            const e = itemEmoji(i.title);
-            return h(
-              'div',
-              { class: 'd-item' },
-              e ? h('span', { class: 'd-item-emoji' }, e) : h('span', { class: 'g-item-dot' }),
-              h('span', null, i.title),
-            );
-          }),
-        )
-      : h('div', { class: 'd-empty' }, 'All done ✨'),
-    h('div', { class: 'd-foot' }, 'Tick things off in Todoist on your phone.'),
+          { class: 'd-person' },
+          h(
+            'div',
+            { class: 'd-person-head' },
+            c === 'anyone' ? h('span', { class: 'g-face face-md tone-family' }, '🏡') : face(people, c, 'md'),
+            h('span', null, c === 'anyone' ? 'Anyone' : people[c].name),
+          ),
+          ...open.map((i) =>
+            row(i.title, { done: false, kids: i.kids, inKidsColumn: c === 'kids', meta: meta('added by', i.by, i.addedAt, false) }),
+          ),
+          ...finished.map((d) =>
+            row(d.title, { done: true, kids: d.kids, inKidsColumn: c === 'kids', meta: meta('done by', d.by, d.at, true) }),
+          ),
+        ),
+      ),
+    ),
+    foot,
   ];
+}
+
+/** "just now", "5 min ago", "2h ago", "yesterday", "Monday": when something was added, roughly. */
+export function ago(iso: string, now: Date): string {
+  const minutes = Math.round((now.getTime() - Date.parse(iso)) / 60_000);
+  if (Number.isNaN(minutes)) return '';
+  if (minutes < 2) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 24 * 60) return `${Math.round(minutes / 60)}h ago`;
+  if (minutes < 48 * 60) return 'yesterday';
+  if (minutes < 7 * 24 * 60) return new Intl.DateTimeFormat('en-US', { weekday: 'long' }).format(new Date(iso));
+  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(new Date(iso));
 }
 
 function duration(seconds: number): string {

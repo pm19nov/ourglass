@@ -92,6 +92,28 @@ export interface Photo {
 export interface TodoItem {
   id: string;
   title: string;
+  /** Who added it: the phone app's note, else Todoist's own record (shared/people.ts). */
+  by?: Person;
+  /** Whose it is: the Todoist assignee, else a "Name:" title prefix. */
+  for?: Person;
+  /** About the kids: one of them is named in the title ("Maya laundry"). */
+  kids?: boolean;
+  /** When it was added (ISO instant). */
+  addedAt?: string;
+  /** Added from a paired phone (which already told the TV), not in Todoist or by an assistant. */
+  fromPhone?: boolean;
+}
+
+/** An item ticked off today, kept on screen (faded) until midnight. */
+export interface DoneItem {
+  id: string;
+  title: string;
+  /** Who ticked it off: the phone app's tick log, else Todoist's record. */
+  by?: Person;
+  for?: Person;
+  kids?: boolean;
+  /** When (ISO instant). */
+  at: string;
 }
 
 /** A household list: a Todoist section ("Grocery") or a project without sections. Items in Todoist's order. */
@@ -102,9 +124,13 @@ export interface TodoList {
   /** Where a new item for this list goes in Todoist (the phone app adds items). */
   projectId?: string;
   sectionId?: string | null;
+  /** Ticked off today (household time), newest first. */
+  done?: DoneItem[];
+  /** How many were ticked off since the week began (WEEK_START). */
+  doneThisWeek?: number;
 }
 
-export type ViewName = 'today' | 'week' | 'month' | 'ambient';
+export type ViewName = 'today' | 'family' | 'week' | 'month' | 'ambient';
 
 /** When each view is shown. Times are minutes after midnight in the household zone. */
 export interface ViewSchedule {
@@ -118,7 +144,8 @@ export interface DisplayConfig {
   timezone: string;
   /** Place name shown with the weather, e.g. "Brooklyn". Empty hides it. */
   locationName: string;
-  people: Record<Person, { name: string }>;
+  /** Each person's name, and their face (a URL under /faces/, versioned) once one is set from a phone. */
+  people: Record<Person, { name: string; face?: string }>;
   photoIntervalSeconds: number;
   views: ViewSchedule;
   temperatureUnit: TemperatureUnit;

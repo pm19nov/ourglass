@@ -27,7 +27,9 @@ import { DEFAULT_SETUP_PORT, lanAddress, SetupManager } from './setup/setup.js';
 import { SystemMonitor } from './system.js';
 import { CecController, readHdmiConnected } from './tv/cec.js';
 import { TvManager } from './tv/tv.js';
-import { fetchTodoLists, todoListsSchema } from './todoist.js';
+import { announcements, fetchTodoLists, todoListsSchema } from './todoist.js';
+import { TickLog } from './ticks.js';
+import { FaceStore } from './faces.js';
 import { JoystickActivity } from './games/activity.js';
 import { GameLauncher } from './games/launcher.js';
 import { GameLibrary } from './games/library.js';
@@ -178,9 +180,17 @@ function photoSource(): CachedSource<StoredPhoto[]> {
   return source;
 }
 
+/** Who ticked what off from a phone (Todoist only knows the shared token did). */
+const ticks = new TickLog(path.join(config.phone.dir, 'ticks.json'));
+await ticks.load();
+
+const names = () => ({ you: config.names.you, partner: config.names.partner, kids: config.names.kids, family: config.names.family });
+
 function listSource(): CachedSource<TodoList[]> | undefined {
   const { todoistToken: token, todoist: lists } = config.lists;
   if (!token) return undefined;
+  /** The last lists seen, to announce what's new on the TV ("Priya added Avocado"). */
+  let previous: TodoList[] | null = null;
   // A TODOIST_LISTS name that matches nothing is logged once, not on every refresh.
   const warned = new Set<string>();
   const warn = (msg: string) => {
@@ -194,7 +204,17 @@ function listSource(): CachedSource<TodoList[]> | undefined {
     // Something added at the shop shows up at home within a couple of minutes; 3 small GETs each time.
     ttlMs: 2 * MINUTE,
     retryAfterMs: 2 * MINUTE,
-    fetch: () => fetchTodoLists({ token, lists, warn }),
+    fetch: async () => {
+      const next = await fetchTodoLists({
+        token,
+        lists,
+        warn,
+        people: { names, timeZone: config.timezone, weekStart: config.display.weekStart, ticks: () => ticks.map() },
+      });
+      for (const a of announcements(previous, next, names(), Date.now())) stream.send({ type: 'toast', ...a });
+      previous = next;
+      return next;
+    },
     parse: (raw) => todoListsSchema.parse(raw),
     onError: (msg, err) => app.log.warn({ err }, msg),
   });
@@ -265,8 +285,13 @@ async function phoneStores() {
   return { devices, uploads, pairing: new PairingCodes(), baseUrl };
 }
 
+// Each person's face (set from a phone), for the TV.
+const faces = new FaceStore(path.join(config.dataDir, 'faces'));
+await faces.load();
+
 const app = await buildApp({
   config,
+  faces,
   logger: { level: config.logLevel },
   sources,
   system,
@@ -360,6 +385,8 @@ async function startPhoneApp(stores: NonNullable<typeof phone>) {
     events,
     assistant: config.phone.assistant.apiKey ? new Assistant(config.phone.assistant.apiKey, config.phone.assistant.model) : null,
     push,
+    ticks,
+    faces,
     tv: tv
       ? {
           wake: () => tv.wakeWithRetry(),

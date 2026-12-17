@@ -75,6 +75,8 @@ export interface Me {
   /** Display names for the four people colours (NAME_YOU …). */
   people: Record<Person, string>;
   features: { lists: boolean; events: boolean; assistant: boolean; push: boolean; tv: boolean };
+  /** Each person's face on the TV, as a URL on this app (with a version); absent = no face yet. */
+  faces?: Partial<Record<Person, string>>;
   timezone: string;
   clock: '12h' | '24h';
 }
@@ -90,7 +92,8 @@ export interface PhoneEvent {
 export interface PhoneList {
   id: string;
   name: string;
-  items: { id: string; title: string }[];
+  /** `for`: whose it is (Todoist assignee or "Name:"); `kids`: about the kids. */
+  items: { id: string; title: string; for?: Person; kids?: boolean }[];
 }
 
 export interface Home {
@@ -153,7 +156,7 @@ export interface SettingsResult {
   previous: Record<string, string | null>;
 }
 
-export const VIEWS: readonly ViewName[] = ['today', 'week', 'month', 'ambient'];
+export const VIEWS: readonly ViewName[] = ['today', 'family', 'week', 'month', 'ambient'];
 
 /** Limits, checked on both sides. */
 export const LIMITS = {

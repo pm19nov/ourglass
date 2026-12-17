@@ -3,13 +3,14 @@ import path from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, LogController } from 'fastify';
 import { z } from 'zod';
-import type { CalendarEvent, DisplayConfig, Photo, Sourced, SystemStats, TodoList, Weather } from '../../shared/types.js';
+import type { CalendarEvent, DisplayConfig, Person, Photo, Sourced, SystemStats, TodoList, Weather } from '../../shared/types.js';
 import { type CachedSource, SourceUnavailableError } from './cache.js';
 import { mergeEvents, withoutNotesIf } from './calendar/household.js';
 import type { Config } from './config.js';
 import type { GameLauncher } from './games/launcher.js';
 import type { GameLibrary } from './games/library.js';
 import type { DisplayStream } from './display-stream.js';
+import type { FaceStore } from './faces.js';
 import { registerGameRoutes } from './games/routes.js';
 import type { PairingCodes } from './phone/devices.js';
 import { registerPairingRoutes } from './phone/pairing-routes.js';
@@ -44,6 +45,8 @@ export interface AppOptions {
   stream?: DisplayStream;
   /** The phone app (PHONE_APP=on): photos from phones, hidden photos, and "Add a phone" on the TV. */
   phone?: { uploads: UploadStore; pairing: PairingCodes; baseUrl: () => string };
+  /** Each person's face, set from a phone. */
+  faces?: FaceStore;
   logger?: boolean | { level: string };
 }
 
@@ -84,6 +87,7 @@ export async function buildApp({
   games,
   stream,
   phone,
+  faces,
   logger = false,
 }: AppOptions): Promise<FastifyInstance> {
   // Routine polling (the display asks every few seconds) isn't logged: on a Pi that would be ~30k journal lines a
@@ -108,13 +112,18 @@ export async function buildApp({
     return reply.code(500).send({ error: 'Internal error' });
   });
 
+  const withFace = (p: Person, name: string) => {
+    const face = faces?.url(p);
+    return face ? { name, face } : { name };
+  };
+
   app.get('/api/config', async (): Promise<DisplayConfig> => ({
     timezone: config.timezone,
     locationName: config.locationName,
     people: {
-      you: { name: config.names.you },
-      partner: { name: config.names.partner },
-      kids: { name: config.names.kids },
+      you: withFace('you', config.names.you),
+      partner: withFace('partner', config.names.partner),
+      kids: withFace('kids', config.names.kids),
       family: { name: config.names.family },
     },
     photoIntervalSeconds: config.photos.intervalSeconds,
@@ -186,6 +195,19 @@ export async function buildApp({
     immutable: true,
     allowedPath: (pathName) => /^\/[A-Za-z0-9-]{1,100}(\.blur)?\.jpg$/.test(pathName),
   });
+
+  if (faces) {
+    // Faces change rarely and their URLs carry a version, so they may be cached for good.
+    await app.register(fastifyStatic, {
+      root: faces.dir,
+      prefix: '/faces/',
+      decorateReply: false,
+      index: false,
+      maxAge: '7d',
+      immutable: true,
+      allowedPath: (pathName) => /^\/(you|partner|kids)\.jpg$/.test(pathName),
+    });
+  }
 
   app.get('/api/system', async (_req, reply): Promise<SystemStats | undefined> => {
     if (!system) return reply.code(404).send({ error: 'system stats are not available' });

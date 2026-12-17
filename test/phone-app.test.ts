@@ -16,6 +16,8 @@ import { UploadStore } from '../server/src/phone/uploads.js';
 import type { StoredPhoto } from '../server/src/photos/library.js';
 import { processPhoto } from '../server/src/photos/process.js';
 import { SettingsStore } from '../server/src/settings-store.js';
+import { FaceStore } from '../server/src/faces.js';
+import { TickLog } from '../server/src/ticks.js';
 
 // Low-entropy on purpose: a test token must never look like a real secret to the secret scanners.
 const TOKEN = 'x'.repeat(40);
@@ -33,6 +35,8 @@ const source = <T>(name: string, fetch: () => Promise<T>) =>
   new CachedSource<T>({ name, file: null, ttlMs: 60_000, retryAfterMs: 1000, fetch, parse: (x) => x as T });
 
 let dir: string;
+let faces: FaceStore;
+let ticks: TickLog;
 let config: Config;
 let devices: DeviceStore;
 let pairing: PairingCodes;
@@ -89,9 +93,14 @@ beforeEach(async () => {
   });
   vi.stubGlobal('fetch', todoist);
 
+  faces = new FaceStore(path.join(dir, 'faces'));
+  await faces.load();
+  ticks = new TickLog(path.join(dir, 'phone', 'ticks.json'));
   app = await buildPhoneApp({
     config,
     devices,
+    faces,
+    ticks,
     pairing,
     access: null,
     stream,
@@ -486,5 +495,55 @@ describe('main listener', () => {
     const photos = (await main.inject({ url: '/api/photos' })).json() as { data: { id: string }[] };
     expect(photos.data.map((p) => p.id)).toEqual([up.id]);
     await main.close();
+  });
+});
+
+describe('faces and who ticked what', () => {
+  const photo = () =>
+    sharp({ create: { width: 640, height: 480, channels: 3, background: { r: 180, g: 140, b: 120 } } })
+      .jpeg()
+      .toBuffer();
+
+  it('lets a grown-up set and remove a face; the TV hears at once', async () => {
+    const cookie = await pairAs('grown-up');
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/phone/faces/partner',
+      headers: as(cookie, { 'content-type': 'image/jpeg' }),
+      payload: await photo(),
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().faces.partner).toMatch(/^\/api\/phone\/faces\/partner\.jpg\?v=\d+$/);
+    expect(faces.url('partner')).toBeDefined();
+    expect(sent).toContainEqual({ type: 'config' });
+
+    const img = await app.inject({ method: 'GET', url: '/api/phone/faces/partner.jpg', headers: as(cookie) });
+    expect(img.statusCode).toBe(200);
+    expect(img.headers['content-type']).toBe('image/jpeg');
+
+    const removed = await app.inject({ method: 'DELETE', url: '/api/phone/faces/partner', headers: as(cookie) });
+    expect(removed.statusCode).toBe(200);
+    expect(removed.json().faces).toEqual({});
+  });
+
+  it('refuses kids’ phones, unknown people and things that aren’t photos', async () => {
+    const kid = await pairAs('kid', 'kids');
+    const body = { headers: as(kid, { 'content-type': 'image/jpeg' }), payload: await photo() };
+    expect((await app.inject({ method: 'POST', url: '/api/phone/faces/kids', ...body })).statusCode).toBe(403);
+    const grown = await pairAs('grown-up');
+    const g = (url: string, payload: Buffer) =>
+      app.inject({ method: 'POST', url, headers: as(grown, { 'content-type': 'image/jpeg' }), payload });
+    expect((await g('/api/phone/faces/family', await photo())).statusCode).toBe(404);
+    expect((await g('/api/phone/faces/..%2Fdevices', await photo())).statusCode).toBe(404);
+    expect((await g('/api/phone/faces/you', Buffer.alloc(500, 7))).statusCode).toBe(415);
+    expect(faces.url('you')).toBeUndefined();
+  });
+
+  it('notes which person ticked an item off, and forgets it on Undo', async () => {
+    const cookie = await pairAs('kid', 'kids');
+    await app.inject({ method: 'POST', url: '/api/phone/items/t1/done', headers: as(cookie), payload: {} });
+    expect(ticks.map().get('t1')).toBe('kids');
+    await app.inject({ method: 'POST', url: '/api/phone/items/t1/undo-done', headers: as(cookie), payload: {} });
+    expect(ticks.map().has('t1')).toBe(false);
   });
 });

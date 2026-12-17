@@ -36,7 +36,9 @@ request carrying Cloudflare's headers, and a tunnel must point only at the phone
 | `server/src/setup/` | Phone setup: the session with its one-time code and temporary network listener (`setup.ts`), the settings page (`page.ts`), safe `.env` editing (`envfile.ts`), routes and the first-run server (`routes.ts`). |
 | `scripts/install-pi.sh` | The one-line Raspberry Pi installer (also the updater). CI runs it on arm64 Linux. |
 | `scripts/deploy.sh`, `scripts/pack-release.mjs` | `npm run deploy`: build here, pack a release, switch the Pi to it over SSH. |
-| `server/src/todoist.ts` | The household lists from Todoist: projects, sections and open tasks, turned into lists; and the phone app's writes (add, close, reopen, delete). `shared/lists.ts` picks their emoji and what fits on screen. |
+| `server/src/todoist.ts` | The household lists from Todoist: projects, sections and open tasks, turned into lists, with who added, owns and ticked off each item (collaborators, completed items, `server/src/ticks.ts`), and "X added Y" announcements; and the phone app's writes (add, close, reopen, delete). `shared/lists.ts` picks their emoji and what fits on screen. |
+| `shared/people.ts`, `shared/family.ts` | Who is who: first names matched to Todoist members and titles ("Priya: …", "Maya's …"); the Family screen's lanes. |
+| `server/src/faces.ts`, `web/src/faces.ts` | Each person's face: cropped on the device from a phone's photo, served at `/faces/`, drawn in a ring of their colour. `shared/accent.ts` turns the photo on screen into the headings' accent colour. |
 | `server/src/phone/` | The phone app's listener (`app.ts`: every route, roles, CSRF, rate limits), paired phones and pairing codes (`devices.ts`), Cloudflare Access token checks (`access.ts`), photos from phones (`uploads.ts`), Web Push and event reminders (`push.ts`), the TV's pairing card (`pairing-routes.ts`). Roles and limits shared with the app are in `shared/phone.ts`. |
 | `server/src/calendar/write.ts`, `server/src/assistant.ts`, `server/src/settings-store.ts` | Adding events to iCloud (and Undo); a typed sentence turned into an event or list items (Claude API, structured output); settings saved from a phone, applied live or with a restart. |
 | `server/src/display-stream.ts` | Server-sent events to the display (this device only): remote keys, screen changes, refreshes, toasts, a photo to show. |
@@ -44,7 +46,7 @@ request carrying Cloudflare's headers, and a tunnel must point only at the phone
 | `server/src/system.ts` | CPU, memory, temperature and Pi power flags, read from `/proc` and `/sys`. |
 | `server/src/watchdog.ts` | The watchdog's decision logic (pure, tested). `cli/watchdog.ts` runs it. |
 | `web/src/main.ts` | Polling, the minute clock, heartbeat and self-healing on the page. |
-| `web/src/glass.ts` | The four screens, the glass panes, the stats pill and the TV remote (select, open, the screen carousel). |
+| `web/src/glass.ts` | The five screens, the glass panes, the stats pill and the TV remote (select, open, the screen carousel). |
 | `web/src/detail.ts` | The full-screen cards the remote opens: weather, an event, a day, a list, the device. |
 | `shared/select.ts` | The remote's pure logic: key map, focus keys and the spatial move to the nearest item. |
 | `shared/gamepad.ts`, `web/src/gamepad.ts` | A game controller as the remote: D-pad/stick, A and B become the same key events (with repeat), read only while a pad is connected. |
@@ -71,7 +73,7 @@ Every source is a `CachedSource` with these behaviours:
 | Weather (Open-Meteo) | 15 min | Cache file per temperature unit. |
 | iCloud calendars | 5 min | All-or-nothing across accounts, so one failing account never silently drops a person's events. |
 | Each calendar link | 15 min | Independent: one bad link only marks the calendar stale. |
-| Todoist lists | 2 min | Optional (`TODOIST_API_TOKEN`). Three small GETs per refresh. |
+| Todoist lists | 2 min | Optional (`TODOIST_API_TOKEN`). Three small GETs per refresh, plus one per shared project (who's in it) and one for this week's ticked-off items; those two may fail without costing the lists. |
 | Photos | 10 min | Downloads only new or changed photos. Removes deleted ones. Album and folder sync together, all or nothing. |
 
 The calendar window runs from yesterday to a week ahead, and also covers the whole month grid (for either week start).
@@ -89,6 +91,7 @@ All endpoints are `GET`, return JSON and send `Cache-Control: no-store`, except 
 | `/api/lists` | `Sourced<TodoList[]>`: the household lists (groceries, chores), items in Todoist's order. Empty when Todoist isn't set up. |
 | `/api/photos` | `Sourced<Photo[]>`, each with `url` and `blurUrl` under `/photos/`. |
 | `/photos/<id>.jpg`, `/photos/<id>.blur.jpg` | The processed images (immutable, cached 7 days). Nothing else in the data folder is served. |
+| `/faces/<person>.jpg` | Each person's face (320 px), when set; `/api/config` gives its versioned URL. |
 | `/api/system` | `SystemStats`: CPU %, memory, SoC °C, Pi power flags, load, uptime. |
 | `/api/setup`, `/api/setup/qr.svg` | Whether phone setup is active, and its QR code (the display shows it). `POST /api/setup/start` opens it again (⚙ on the device card, or `npm run setup`) and `POST /api/setup/stop` closes a session opened that way (Back); both only from this device. |
 | `/api/games`, `/api/games/<id>/cover.jpg` | Games mode only: the shelf and what is playing, and each game's resized cover. `POST /api/games/<id>/play` and `POST /api/games/stop` start and end a game, only from this device. |

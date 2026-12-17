@@ -5,8 +5,11 @@
  */
 import { can, type DeviceInfo, type Invite, type Place, type SettingsResult } from '../../shared/phone.js';
 import { PEOPLE, type Person } from '../../shared/types.js';
+import { DEFAULT_ROTATION } from '../../shared/views.js';
+import type { Me } from '../../shared/phone.js';
 import { api, ApiError, get, post } from './api.js';
 import type { App } from './main.js';
+import { shrink } from './photos.js';
 import { busy, chips, dot, field, fill, h, icon, PERSON_EMOJI, personName, sheet, tap, toast, toggle } from './ui.js';
 
 interface Settings {
@@ -16,7 +19,7 @@ interface Settings {
 }
 
 const NAME_KEYS: Record<Person, string> = { you: 'NAME_YOU', partner: 'NAME_PARTNER', kids: 'NAME_KIDS', family: 'NAME_FAMILY' };
-const VIEW_LABELS: Record<string, string> = { today: 'Today', week: 'Week', month: 'Month', ambient: 'Photos' };
+const VIEW_LABELS: Record<string, string> = { today: 'Today', family: 'Family', week: 'Week', month: 'Month', ambient: 'Photos' };
 
 export function renderFamily(view: HTMLElement, app: App): void {
   const { me } = app;
@@ -133,12 +136,12 @@ function peopleCard(app: App, s: Settings, save: Save): HTMLElement {
   return section(
     'The people',
     '👨‍👩‍👧',
-    h('p', { class: 'dim small' }, 'Each person has a colour on the TV. Names show on events and in greetings.'),
+    h('p', { class: 'dim small' }, 'Each person has a colour on the TV. Tap a circle to give them a face: it shows beside what’s theirs.'),
     ...PEOPLE.map((p) =>
       h(
         'div',
         { class: 'person-row' },
-        h('span', { class: `person-badge p-${p}`, 'aria-hidden': 'true' }, PERSON_EMOJI[p]),
+        p === 'family' ? h('span', { class: `person-badge p-${p}`, 'aria-hidden': 'true' }, PERSON_EMOJI[p]) : faceButton(app, p),
         liveText(
           { you: 'You', partner: 'Partner', kids: 'The kids', family: 'Everyone' }[p],
           s.values[NAME_KEYS[p]] ?? personName(app.me.people, p),
@@ -148,6 +151,65 @@ function peopleCard(app: App, s: Settings, save: Save): HTMLElement {
       ),
     ),
   );
+}
+
+/** A person's face: tap to choose a photo (cropped around the face on the Pi), or to change or remove it. */
+function faceButton(app: App, p: Person): HTMLElement {
+  const button = h('button', { type: 'button', class: `person-badge face-btn p-${p}` }) as HTMLButtonElement;
+  const draw = () => {
+    const url = app.me.faces?.[p];
+    const name = personName(app.me.people, p);
+    button.setAttribute('aria-label', url ? `Change ${name}’s face` : `Add a face for ${name}`);
+    fill(button, url ? h('img', { src: url, alt: '' }) : PERSON_EMOJI[p]);
+  };
+  const done = (me: Me, text: string) => {
+    app.me = me;
+    draw();
+    toast(text);
+  };
+  const choose = () => {
+    const input = h('input', { type: 'file', accept: 'image/*', hidden: true }) as HTMLInputElement;
+    document.body.append(input);
+    input.addEventListener('change', async () => {
+      const file = input.files?.[0];
+      input.remove();
+      if (!file) return;
+      busy(button, true);
+      try {
+        const blob = await shrink(file).catch(() => file);
+        done(await api<Me>('POST', `/api/phone/faces/${p}`, blob, { timeoutMs: 60_000 }), 'Face saved: it’s on the TV');
+      } catch (err) {
+        toast(err instanceof ApiError ? err.message : 'That photo couldn’t be sent', { kind: 'bad' });
+      } finally {
+        busy(button, false);
+        draw();
+      }
+    });
+    input.click();
+  };
+  button.addEventListener('click', () => {
+    tap();
+    if (!app.me.faces?.[p]) return choose();
+    sheet(`${personName(app.me.people, p)}’s face`, (body, close) => {
+      body.append(
+        h('button', { type: 'button', class: 'btn primary wide', onclick: () => (close(), choose()) }, 'Choose another photo'),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn danger-ghost wide',
+            onclick: async () => {
+              close();
+              done(await api<Me>('DELETE', `/api/phone/faces/${p}`), 'Face removed');
+            },
+          },
+          'Remove the face',
+        ),
+      );
+    });
+  });
+  draw();
+  return button;
 }
 
 function homeCard(v: (k: string, f?: string) => string, save: Save): HTMLElement {
@@ -250,9 +312,9 @@ function homeCard(v: (k: string, f?: string) => string, save: Save): HTMLElement
   );
 }
 
-/** "today:3, week:1, month:1, ambient:1" ⇄ minutes per screen (0 = not shown). */
+/** "today:3, family:1, week:1, month:1, ambient:1" ⇄ minutes per screen (0 = not shown). */
 export function parseRotation(text: string): Record<string, number> {
-  const out: Record<string, number> = { today: 0, week: 0, month: 0, ambient: 0 };
+  const out: Record<string, number> = { today: 0, family: 0, week: 0, month: 0, ambient: 0 };
   for (const part of text.split(',')) {
     const [name, minutes] = part.split(':').map((x) => x.trim());
     if (name && name in out) out[name] = Math.max(0, Math.min(60, Number(minutes) || 0));
@@ -266,7 +328,7 @@ export const formatRotation = (r: Record<string, number>) =>
     .join(', ');
 
 function screensCard(v: (k: string, f?: string) => string, save: Save): HTMLElement {
-  const rotation = parseRotation(v('VIEW_ROTATION', 'today:3, week:1, month:1, ambient:1'));
+  const rotation = parseRotation(v('VIEW_ROTATION', DEFAULT_ROTATION));
   const rows = Object.keys(rotation).map((name) => {
     const value = h('span', { class: 'stepper-value' });
     const show = () => (value.textContent = rotation[name] ? `${rotation[name]} min` : 'Off');

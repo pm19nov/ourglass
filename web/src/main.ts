@@ -19,11 +19,23 @@ import { setupKey } from '../../shared/remote.js';
 import { sampleEvents } from '../../shared/sample.js';
 import { dateKey, zonedParts, zonedToInstant } from '../../shared/time.js';
 import { setClockFormat } from '../../shared/format.js';
-import type { CalendarEvent, DisplayConfig, Photo, Sourced, SystemStats, TodoList, ViewName, Weather } from '../../shared/types.js';
+import {
+  type CalendarEvent,
+  type DisplayConfig,
+  PEOPLE,
+  type Person,
+  type Photo,
+  type Sourced,
+  type SystemStats,
+  type TodoList,
+  type ViewName,
+  type Weather,
+} from '../../shared/types.js';
 import { getJson } from './api.js';
 import { DEMO } from './demo.js';
 import { watchGamepads } from './gamepad.js';
 import { createGames } from './games.js';
+import { face } from './faces.js';
 import { createDisplay } from './glass.js';
 
 export interface Ctx {
@@ -350,14 +362,16 @@ let remoteHint: HTMLElement | null = null;
 let remoteHintTimer: number | undefined;
 
 /** A small pill at the bottom of the screen for a few seconds. */
-function showRemoteHint(text: string, ms: number): void {
+function showRemoteHint(text: string, ms: number, person?: Person): void {
   if (!remoteHint) {
     remoteHint = document.createElement('div');
     remoteHint.className = 'remote-hint';
     stage.append(remoteHint);
   }
   const hint = remoteHint;
-  hint.textContent = text;
+  // "Priya added Avocado" comes with her face.
+  hint.replaceChildren(...(person && config ? [face(config.people, person, 'sm')] : []), text);
+  hint.classList.toggle('with-face', !!(person && config));
   // Next frame, so a new pill fades in rather than appearing at full opacity.
   requestAnimationFrame(() => hint.classList.add('shown'));
   clearTimeout(remoteHintTimer);
@@ -494,7 +508,9 @@ function connectStream(): void {
   on<{ view: ViewName }>('view', ({ view }) => display.show(view));
   on<{ source: string }>('refresh', ({ source }) => kicks.get(source)?.());
   on<Record<string, never>>('config', () => kicks.get('config')?.());
-  on<{ text: string }>('toast', ({ text }) => showRemoteHint(String(text).slice(0, 120), 5_000));
+  on<{ text: string; person?: Person }>('toast', ({ text, person }) =>
+    showRemoteHint(String(text).slice(0, 120), 5_000, person && PEOPLE.includes(person) ? person : undefined),
+  );
   on<{ id: string }>('photo', ({ id }) => {
     // "Show on the TV now": the photo screen, with this photo, so the whole family sees it.
     const reveal = () => {

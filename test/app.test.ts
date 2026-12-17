@@ -106,6 +106,7 @@ describe('API', () => {
         week: null,
         rotation: [
           { view: 'today', minutes: 3 },
+          { view: 'family', minutes: 1 },
           { view: 'week', minutes: 1 },
           { view: 'month', minutes: 1 },
           { view: 'ambient', minutes: 1 },
@@ -293,5 +294,52 @@ describe('/api/lists', () => {
     expect(res.json()).toMatchObject({ data: [], stale: false, source: 'lists' });
     const health = (await app.inject({ url: '/api/health' })).json();
     expect(health.sources.map((s: { name: string }) => s.name)).not.toContain('lists: Todoist');
+  });
+});
+
+describe('faces on the display', () => {
+  it('serves each face and puts its versioned URL in the config', async () => {
+    const { FaceStore } = await import('../server/src/faces.js');
+    const sharp = (await import('sharp')).default;
+    const faces = new FaceStore(path.join(dataDir, 'faces'));
+    await faces.load();
+    await faces.set(
+      'kids',
+      await sharp({ create: { width: 400, height: 300, channels: 3, background: '#c89' } })
+        .jpeg()
+        .toBuffer(),
+    );
+    const app = await buildApp({
+      config,
+      faces,
+      sources: {
+        weather: new CachedSource({
+          name: 'weather',
+          file: null,
+          ttlMs: 1000,
+          retryAfterMs: 1000,
+          fetch: async () => weather,
+          parse: (x) => x as Weather,
+        }),
+        events: [],
+        photos: new CachedSource<StoredPhoto[]>({
+          name: 'photos',
+          file: null,
+          ttlMs: 1000,
+          retryAfterMs: 1000,
+          fetch: async () => [],
+          parse: (x) => x as StoredPhoto[],
+        }),
+      },
+    });
+    const people = (await app.inject('/api/config')).json().people;
+    expect(people.kids.face).toMatch(/^\/faces\/kids\.jpg\?v=\d+$/);
+    expect(people.you.face).toBeUndefined();
+    const img = await app.inject(people.kids.face);
+    expect(img.statusCode).toBe(200);
+    expect(img.headers['content-type']).toBe('image/jpeg');
+    expect((await app.inject('/faces/devices.json')).statusCode).toBe(404);
+    expect((await app.inject('/faces/..%2Fphone%2Fdevices.json')).statusCode).toBe(404);
+    await app.close();
   });
 });

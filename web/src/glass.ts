@@ -1,10 +1,11 @@
 /**
  * The display ("Glass"): the photo fills the screen and panes of dark glass float on it. No sentences, no captions.
  *
- * Four scenes, rotating on the household's VIEW_ROTATION schedule (?view= pins one). The TV remote selects and
+ * Five scenes, rotating on the household's VIEW_ROTATION schedule (?view= pins one). The TV remote selects and
  * opens what is on screen and slides between scenes (see the key handler below and shared/select.ts); Back while
  * browsing returns to the schedule.
  *   today   — time + place, up next (or a countdown), the week as dots, the household lists (Todoist)
+ *   family  — a lane per person: their face, events today and list items; "Everyone" along the bottom
  *   week    — the next seven days on one large pane
  *   month   — the month grid on one large pane
  *   ambient — just the photo and a small clock
@@ -18,7 +19,10 @@ import { eventEmoji, isCelebration, shortTitle } from '../../shared/emoji.js';
 import { formatIn, isFestival, weekGlance } from '../../shared/brief.js';
 import { MONTHS_AHEAD, monthGrid, rollingDays, shiftMonth, weekdayOrder } from '../../shared/calendarGrid.js';
 import { formatClock, formatTemp } from '../../shared/format.js';
-import { shownLists } from '../../shared/lists.js';
+import { itemEmoji, listEmoji, shownLists } from '../../shared/lists.js';
+import { accentFromPixels } from '../../shared/accent.js';
+import { familyDay, type Lane } from '../../shared/family.js';
+import type { Names } from '../../shared/people.js';
 import {
   type Box,
   focusKey,
@@ -34,10 +38,11 @@ import {
 } from '../../shared/select.js';
 import { addDays } from '../../shared/time.js';
 import { formatDeviceTemp, type Level, systemLevels } from '../../shared/system.js';
-import type { Photo, SystemStats, SystemStatsMode, TemperatureUnit, ViewName } from '../../shared/types.js';
+import type { DisplayConfig, Photo, SystemStats, SystemStatsMode, TemperatureUnit, ViewName } from '../../shared/types.js';
 import { currentView, MANUAL_HOLD_MS, type ManualChoice, monthOffsetOf, stepMonth, stepView, VIEW_ORDER } from '../../shared/views.js';
 import { renderDetail } from './detail.js';
-import { h } from './dom.js';
+import { face } from './faces.js';
+import { h, svg } from './dom.js';
 import { describeWeather, locationArrow, weatherIcon } from './icons.js';
 import { type Backdrop, backdropFor, Fader, shortTime, toneClass } from './fader.js';
 import type { Ctx } from './main.js';
@@ -156,6 +161,9 @@ export function createDisplay(opts: DisplayOptions = { onSettings: null }): Disp
   const next = new Pane('g-next');
   const dots = new Pane('g-week');
   const lists = new Pane('g-lists');
+  const familyMini = new Pane('g-mini g-mini-top');
+  const lanes = [new Pane('g-lane'), new Pane('g-lane'), new Pane('g-lane')];
+  const everyone = new Pane('g-everyone');
   const weekMini = new Pane('g-mini g-mini-top');
   const week = new Pane('g-big g-weekview');
   const monthMini = new Pane('g-mini g-mini-top');
@@ -188,6 +196,25 @@ export function createDisplay(opts: DisplayOptions = { onSettings: null }): Disp
       const listNodes = ctx.phase === 'night' ? [] : renderLists(ctx);
       lists.content.replaceChildren(...listNodes);
       lists.show(listNodes.length > 0);
+    }),
+    family: scene([familyMini, ...lanes, everyone], (ctx) => {
+      familyMini.content.replaceChildren(...renderMini(ctx));
+      const day = familyDay(ctx.events, ctx.lists, namesOf(ctx.config), ctx.now, ctx.tz);
+      // Lanes share the width between the screen's edges; their glass is re-aligned once they have moved.
+      const n = day.lanes.length;
+      lanes.forEach((pane, i) => {
+        const lane = day.lanes[i];
+        pane.show(lane !== undefined);
+        if (!lane) return pane.content.replaceChildren();
+        pane.element.style.setProperty('--i', String(i));
+        pane.element.style.setProperty('--n', String(n));
+        pane.content.replaceChildren(...renderLane(ctx, lane));
+        pane.align();
+      });
+      const strip = renderEveryone(ctx, day);
+      everyone.content.replaceChildren(...strip);
+      everyone.show(strip.length > 0);
+      everyone.align();
     }),
     week: scene([weekMini, week], (ctx) => {
       weekMini.content.replaceChildren(...renderMini(ctx));
@@ -230,6 +257,11 @@ export function createDisplay(opts: DisplayOptions = { onSettings: null }): Disp
   fader.onChange = (photo: Photo) => {
     backdrop = backdropFor(photo);
     for (const p of allPanes) p.backdrop(backdrop);
+    void photoAccent(photo.blurUrl).then((accent) => {
+      if (accent === undefined) return;
+      if (accent) element.style.setProperty('--accent', accent);
+      else element.style.removeProperty('--accent');
+    });
   };
 
   const pinned = new URLSearchParams(location.search).get('view') as ViewName | null;
@@ -544,6 +576,26 @@ export function createDisplay(opts: DisplayOptions = { onSettings: null }): Disp
   };
 }
 
+/**
+ * The photo's accent colour (shared/accent.ts), from its small blurred copy: one 16×16 canvas read per photo.
+ * Undefined when the image can't be read (leave the accent as it is).
+ */
+async function photoAccent(url: string): Promise<string | null | undefined> {
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 16;
+    const c = canvas.getContext('2d', { willReadFrequently: true });
+    if (!c) return undefined;
+    c.drawImage(img, 0, 0, 16, 16);
+    return accentFromPixels(c.getImageData(0, 0, 16, 16).data);
+  } catch {
+    return undefined;
+  }
+}
+
 // ---------- today ----------
 
 function placeLine(ctx: Ctx, iconSize: number): HTMLElement {
@@ -729,6 +781,7 @@ function renderLists(ctx: Ctx): Node[] {
           h('span', { class: 'g-list-emoji' }, l.emoji),
           h('span', { class: 'g-list-name' }, l.name),
           l.total ? h('span', { class: 'g-list-count' }, String(l.total)) : null,
+          l.doneToday ? h('span', { class: 'g-list-done' }, `✓ ${l.doneToday}`) : null,
         ),
         ...(l.total === 0
           ? [h('div', { class: 'g-item done' }, 'All done ✨')]
@@ -738,11 +791,104 @@ function renderLists(ctx: Ctx): Node[] {
                 { class: 'g-item' },
                 i.emoji ? h('span', { class: 'g-item-emoji' }, i.emoji) : h('span', { class: 'g-item-dot' }),
                 h('span', { class: 'g-item-title' }, i.title),
+                i.face ? face(ctx.config.people, i.face, 'xs') : null,
               ),
             )),
         l.more ? h('div', { class: 'g-item more' }, `+${l.more} more`) : null,
       ),
     );
+}
+
+// ---------- family: a lane per person ----------
+
+const namesOf = (c: DisplayConfig): Names => ({
+  you: c.people.you.name,
+  partner: c.people.partner.name,
+  kids: c.people.kids.name,
+  family: c.people.family.name,
+});
+
+const CHECK =
+  '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg>';
+
+/** One person's day: face and name, events today, then what's theirs on the lists (done ones faded). */
+function renderLane(ctx: Ctx, lane: Lane): Node[] {
+  const { person } = lane;
+  const day = ctx.agenda.todayKey;
+  const nothing = lane.events.length === 0 && lane.todos.length === 0;
+  const nodes: (Node | null)[] = [
+    h(
+      'div',
+      { class: 'g-lane-head' },
+      face(ctx.config.people, person, 'lg'),
+      h('span', { class: 'g-lane-name' }, ctx.config.people[person].name),
+    ),
+    nothing ? h('div', { class: 'g-lane-quiet' }, 'Nothing today ✨') : null,
+    ...lane.events.map((i) =>
+      h(
+        'div',
+        { class: `g-lane-ev ${toneClass(i)}${i.ended ? ' ended' : ''}`, ...fk(focusKey('event', i.event.id, day)) },
+        // Full titles: "🎂 Maya" in Maya's own lane would only repeat her name.
+        h('span', { class: 'g-lane-ev-title' }, emojiPrefix(i), i.event.title),
+        h('span', { class: 'g-lane-ev-time' }, shortTime(i.timeLabel)),
+      ),
+    ),
+    lane.moreEvents ? h('div', { class: 'g-lane-more' }, `+${lane.moreEvents} more`) : null,
+    lane.todos.length ? h('div', { class: 'g-lane-label' }, person === 'kids' ? `For ${ctx.config.people.kids.name}` : 'To do') : null,
+    ...lane.todos.map((t) => {
+      const emoji = itemEmoji(t.title);
+      return h(
+        'div',
+        { class: `g-lane-todo${t.done ? ' done' : ''}` },
+        t.done
+          ? h('span', { class: 'g-lane-check' }, svg(CHECK))
+          : emoji
+            ? h('span', { class: 'g-item-emoji' }, emoji)
+            : h('span', { class: `g-lane-bullet tone-${person}` }),
+        h('span', { class: 'g-lane-todo-title' }, t.title),
+        t.doer ? face(ctx.config.people, t.doer, 'xs') : null,
+      );
+    }),
+    lane.moreTodos ? h('div', { class: 'g-lane-more' }, `+${lane.moreTodos} more`) : null,
+  ];
+  return nodes.filter((n): n is Node => n !== null);
+}
+
+/** Along the bottom: what's for everyone today, dinner, and what nobody has taken on the lists. */
+function renderEveryone(ctx: Ctx, day: ReturnType<typeof familyDay>): Node[] {
+  const day0 = ctx.agenda.todayKey;
+  const events = day.everyone.filter((i) => !i.ended).slice(0, 3);
+  const dinner = day.meals.find((m) => m.label === 'Dinner' && !m.ended) ?? day.meals.find((m) => !m.ended);
+  const parts: Node[] = [
+    ...events.map((i) =>
+      h(
+        'span',
+        { class: 'g-every-item', ...fk(focusKey('event', i.event.id, day0)) },
+        emojiPrefix(i),
+        shortTitle(i.event.title),
+        i.timeLabel === 'All day' ? null : h('span', { class: 'g-every-time' }, shortTime(i.timeLabel)),
+      ),
+    ),
+    dinner ? h('span', { class: 'g-every-item' }, '🍽️ ', dinner.title, h('span', { class: 'g-every-time' }, dinner.label)) : null,
+  ].filter((n): n is HTMLElement => n !== null);
+  const open = day.open
+    .slice(0, 3)
+    .map((o) =>
+      h(
+        'span',
+        { class: 'g-every-open', ...fk(focusKey('list', o.listId)) },
+        listEmoji(o.name),
+        ' ',
+        o.name,
+        h('span', { class: 'g-list-count' }, String(o.count)),
+      ),
+    );
+  if (!parts.length && !open.length) return [];
+  return [
+    h('span', { class: 'g-every-label' }, 'Everyone'),
+    h('div', { class: 'g-every-today' }, ...(parts.length ? parts : [h('span', { class: 'g-every-quiet' }, 'Nothing shared today')])),
+    open.length ? h('div', { class: 'g-every-lists' }, ...open) : null,
+  ].filter((n): n is HTMLElement => n !== null);
 }
 
 // ---------- the small clock on the other scenes ----------

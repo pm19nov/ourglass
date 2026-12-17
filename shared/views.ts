@@ -3,7 +3,10 @@ import { MONTHS_AHEAD } from './calendarGrid.js';
 import { zonedParts } from './time.js';
 import type { ViewName, ViewSchedule } from './types.js';
 
-export const VIEW_ORDER: readonly ViewName[] = ['today', 'week', 'month', 'ambient'];
+/** The rotation when VIEW_ROTATION isn't set. */
+export const DEFAULT_ROTATION = 'today:3, family:1, week:1, month:1, ambient:1';
+
+export const VIEW_ORDER: readonly ViewName[] = ['today', 'family', 'week', 'month', 'ambient'];
 
 /** How long a view picked by hand (keyboard, later the TV remote) stays before the schedule resumes. */
 export const MANUAL_HOLD_MS = 5 * 60_000;
@@ -33,7 +36,7 @@ export function scheduledView(now: Date, timeZone: string, schedule: ViewSchedul
   return 'today';
 }
 
-/** "today:3, week:1, month:1, ambient:1" → rotation entries. Throws on unknown views or bad minutes. */
+/** "today:3, family:1, week:1, month:1, ambient:1" → rotation entries. Throws on unknown views or bad minutes. */
 export function parseRotation(value: string): { view: ViewName; minutes: number }[] {
   const entries = value
     .split(',')

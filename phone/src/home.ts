@@ -100,6 +100,7 @@ export function renderHome(view: HTMLElement, app: App): void {
             })
           : null,
         quick('Today', '🗓️', view('today', 'Today')),
+        quick('Family', '👨‍👩‍👧', view('family', 'Family')),
         quick('Week', '📅', view('week', 'This week')),
         quick('Photos', '🖼️', view('ambient', 'Photos')),
       ),

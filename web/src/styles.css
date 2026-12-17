@@ -10,6 +10,8 @@
   --kids: #7ee0b2;
   --family: #e4e7ee;
   --festival: #ffc25a;
+  /* Headings and labels; the photo on screen tints it (shared/accent.ts), else a soft neutral. */
+  --accent: #d3d8e4;
   --spring: cubic-bezier(0.2, 1.45, 0.35, 1);
   /* Side margin of the screen panes: slim, so a 43" TV gives its width to the calendar. */
   --edge: 48px;
@@ -385,7 +387,8 @@ body {
   font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  opacity: 0.6;
+  color: var(--accent);
+  opacity: 0.85;
   margin-bottom: 10px;
 }
 .g-row {
@@ -1027,7 +1030,8 @@ body {
   font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  opacity: 0.7;
+  color: var(--accent);
+  opacity: 0.9;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1067,6 +1071,13 @@ body {
   background: var(--family);
   box-shadow: 0 0 10px var(--family);
 }
+/* ✓ 3: ticked off today. */
+.g-list-done {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--kids);
+  white-space: nowrap;
+}
 /* One line each: the list stays short enough to clear the clock below it. */
 .g-item-title {
   min-width: 0;
@@ -1103,6 +1114,7 @@ body {
   opacity: 0.9;
 }
 .view-week .g-sys,
+.view-family .g-sys,
 .view-ambient .g-sys {
   left: auto;
   right: var(--edge);
@@ -1825,4 +1837,278 @@ body.demo {
   margin-top: 14px;
   font-size: 32px;
   opacity: 0.65;
+}
+
+/* ---------- Faces: a person's photo in a ring of their colour, or their initial ---------- */
+.g-face {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 3px solid var(--tone);
+  background: color-mix(in srgb, var(--tone) 32%, rgba(10, 12, 20, 0.6));
+  color: #fff;
+  font-weight: 600;
+  line-height: 1;
+}
+.g-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.face-xs {
+  width: 40px;
+  height: 40px;
+  font-size: 18px;
+  border-width: 2.5px;
+}
+.face-sm {
+  width: 60px;
+  height: 60px;
+  font-size: 26px;
+}
+.face-md {
+  width: 76px;
+  height: 76px;
+  font-size: 32px;
+}
+.face-lg {
+  width: 104px;
+  height: 104px;
+  font-size: 44px;
+  border-width: 4px;
+}
+.g-item .g-face {
+  margin-left: auto;
+}
+
+/* "Priya added Avocado", with her face. */
+.remote-hint.with-face {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding-left: 16px;
+}
+
+/* ---------- Family: a lane per person, "Everyone" along the bottom ---------- */
+.g-lane {
+  --gap: 28px;
+  --w: calc((1920px - 2 * var(--edge) - (var(--n, 3) - 1) * var(--gap)) / var(--n, 3));
+  top: 176px;
+  bottom: 216px;
+  left: calc(var(--edge) + var(--i, 0) * (var(--w) + var(--gap)));
+  width: var(--w);
+  border-radius: 44px;
+}
+.g-lane .g-content {
+  position: absolute;
+  inset: 0;
+  padding: 34px 38px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow: hidden;
+}
+.g-lane-head {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  margin-bottom: 10px;
+}
+.g-lane-name {
+  font-size: 42px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.g-lane-quiet {
+  font-size: 28px;
+  opacity: 0.6;
+  margin-top: 6px;
+}
+.g-lane-ev {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 16px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--tone) 16%, rgba(255, 255, 255, 0.04));
+  border-left: 5px solid var(--tone);
+}
+.g-lane-ev.ended {
+  opacity: 0.45;
+}
+.g-lane-ev-title {
+  font-size: 30px;
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.g-lane-ev-time {
+  flex: none;
+  font-size: 24px;
+  opacity: 0.8;
+}
+.g-lane-label {
+  margin-top: 10px;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+  opacity: 0.85;
+}
+.g-lane-todo {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 30px;
+  font-weight: 500;
+}
+.g-lane-todo.done {
+  opacity: 0.45;
+}
+.g-lane-todo-title {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.g-lane-check {
+  width: 38px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--kids);
+}
+.g-lane-bullet {
+  width: 22px;
+  height: 22px;
+  margin: 0 8px;
+  flex: none;
+  border-radius: 50%;
+  border: 3px solid var(--tone);
+}
+.g-lane-more {
+  font-size: 22px;
+  opacity: 0.6;
+}
+.g-everyone {
+  left: var(--edge);
+  right: var(--edge);
+  bottom: 64px;
+  height: 124px;
+  border-radius: 40px;
+}
+.g-everyone .g-content {
+  position: absolute;
+  inset: 0;
+  padding: 0 40px;
+  display: flex;
+  align-items: center;
+  gap: 34px;
+  font-size: 30px;
+  white-space: nowrap;
+}
+.g-every-label {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.g-every-today {
+  display: flex;
+  gap: 34px;
+  min-width: 0;
+  overflow: hidden;
+}
+.g-every-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.g-every-time,
+.g-every-quiet {
+  font-size: 24px;
+  opacity: 0.7;
+}
+.g-every-lists {
+  margin-left: auto;
+  display: flex;
+  gap: 28px;
+  flex: none;
+}
+.g-every-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 28px;
+}
+.view-family .g-scene.active .g-pane:nth-child(4) {
+  animation-delay: 0.36s;
+}
+.g-scene.active .g-pane:nth-child(5) {
+  animation-delay: 0.48s;
+}
+
+/* ---------- A list opened full screen: a column per person ---------- */
+.d-people {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 44px;
+  margin-top: 36px;
+}
+.d-person {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.d-person-head {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-size: 36px;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+.d-item.done {
+  opacity: 0.5;
+}
+.d-check {
+  color: var(--kids);
+  font-weight: 600;
+}
+.d-item-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.d-item-meta {
+  font-size: 22px;
+  font-weight: 400;
+  opacity: 0.65;
+  margin-top: 2px;
+}
+.d-together {
+  color: var(--accent);
+  font-size: 30px;
+  font-weight: 600;
+}
+.d-foot:has(.d-together) {
+  opacity: 1;
+}
+/* Four columns: a little smaller than a single list, so titles wrap less. */
+.d-person .d-item {
+  font-size: 32px;
+  padding: 10px 0;
 }

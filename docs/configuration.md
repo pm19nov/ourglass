@@ -68,6 +68,15 @@ The kids' colour is for the children's calendars: daycare, school, their doctor 
 |---|---|
 | `NAME_YOU`, `NAME_PARTNER`, `NAME_KIDS`, `NAME_FAMILY` | `You`, `Partner`, `Kids`, `Family` |
 
+**Set real names.** They are also how Ourglass knows who is who on the shared lists and the Family screen: a
+Todoist member "Priya Shah" is the person named Priya (first names, case and accents ignored), "Priya: renew
+passport" is Priya's, and anything naming one of the kids ("Maya laundry", "Maya's checkup") is about them.
+`NAME_KIDS` may hold several first names (`Riya & Kabir`). The placeholders above match nobody.
+
+**Faces:** each person can have a face on the TV, set from a grown-up's phone (Family → The people → tap the
+circle). The photo is cropped around the face on the device (320 px, metadata removed) and kept in
+`DATA_DIR/faces/`. Without one, the person's initial shows in their colour.
+
 ## Calendars
 
 You can combine iCloud accounts with any number of calendar links. Until you configure one, sample events are shown.
@@ -190,6 +199,15 @@ is empty. Tick items off in the Todoist app and they leave the screen within abo
 
 Subtasks are left out, and so are checked items. Up to three lists fit side by side.
 
+**Who:** each item shows the face of whose it is: its **assignee** in Todoist, else a name and colon at the start
+("Priya: renew passport", shown as "Renew passport"), else one of the kids when it names them. A list's head adds
+"✓ 3" for what was ticked off today. Opened full screen (OK on it), a list with people in it gets a column per
+person plus "Anyone", says who added each item and who ticked off today's, and counts the household's week ("9 done
+together this week"). Who added and who ticked off come from Todoist's own records, which are right for everyone
+using their own Todoist account; actions from the phone app are credited to the phone's person (a note on added
+items, and a small tick log in `DATA_DIR/phone/ticks.json`). When something new appears on a list, from anywhere,
+the TV says so for a few seconds with the person's face: "Priya added Avocado".
+
 ## Phone app
 
 A small app on everyone's phone: a remote, the lists, adding events, sending photos, and these settings. Off by
@@ -224,8 +242,13 @@ Off by default. Setup, adding games and pairing controllers: [games.md](games.md
 
 | Setting | Default | |
 |---|---|---|
-| `VIEW_ROTATION` | `today:3, week:1, month:1, ambient:1` | Screens shown in turn, each for its minutes, in a loop counted from midnight. `today:1` on its own stops the rotation. |
+| `VIEW_ROTATION` | `today:3, family:1, week:1, month:1, ambient:1` | Screens shown in turn, each for its minutes, in a loop counted from midnight. `today:1` on its own stops the rotation. Screens: `today` (Home), `family`, `week`, `month`, `ambient` (Photo). A rotation set before 0.5.0 has no `family`: add `family:1` (or use Family → Screens on the phone). |
 | `VIEW_WEEK_HOURS` | *(empty)* | Keep the Week screen on during these hours, e.g. `05:00-10:00`. |
+
+The **Family** screen gives each person a lane: their face, today's events (from their own calendar, or a shared one
+when the title names them: "Maya's checkup") and what's theirs on the lists, with "Everyone" along the bottom
+(shared events, dinner, what nobody has taken). Headings across the screens take a soft accent colour from the
+photo on screen.
 
 Between 10 PM and 5 AM, only the dimmed Home screen is shown. ← and → switch screens for 5 minutes; ↓ and ↑ page the
 Month screen through the next 6 months (↓ from any screen opens next month; a future month goes back after 2 minutes); Esc goes back to the schedule.

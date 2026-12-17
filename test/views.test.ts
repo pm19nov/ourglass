@@ -4,6 +4,7 @@ import { monthGrid, MONTHS_AHEAD, rollingDays, shiftMonth, weekdayOrder } from '
 import type { CalendarEvent, ViewSchedule } from '../shared/types.js';
 import {
   currentView,
+  DEFAULT_ROTATION,
   FUTURE_MONTH_HOLD_MS,
   MANUAL_HOLD_MS,
   monthOffsetOf,
@@ -60,9 +61,17 @@ describe('manual choice', () => {
   });
 
   it('steps through the views in order, wrapping around', () => {
-    expect(stepView('today', 1)).toBe('week');
+    expect(stepView('today', 1)).toBe('family');
+    expect(stepView('family', 1)).toBe('week');
+    expect(stepView('family', -1)).toBe('today');
     expect(stepView('ambient', 1)).toBe('today');
     expect(stepView('today', -1)).toBe('ambient');
+  });
+});
+
+describe('the default rotation', () => {
+  it('shows the Family screen after Home', () => {
+    expect(parseRotation(DEFAULT_ROTATION).map((r) => r.view)).toEqual(['today', 'family', 'week', 'month', 'ambient']);
   });
 });
 

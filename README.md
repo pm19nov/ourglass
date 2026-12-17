@@ -13,12 +13,12 @@ It runs on a Raspberry Pi, reads your iCloud or Google calendars and a shared ph
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/today.jpg" alt="Home screen: the time, the weather, what's next today, and the week at a glance"></td>
-    <td><img src="docs/screenshots/week.jpg" alt="Week screen: seven columns of events with the daily forecast"></td>
+    <td><img src="docs/screenshots/today.jpg" alt="Home screen: the time, the weather, what's next today, the week at a glance, and the shared lists with each person's face"></td>
+    <td><img src="docs/screenshots/family.jpg" alt="Family screen: a lane per person with their face, today's events and their to-dos, and Everyone along the bottom"></td>
   </tr>
   <tr>
+    <td><img src="docs/screenshots/week.jpg" alt="Week screen: seven columns of events with the daily forecast"></td>
     <td><img src="docs/screenshots/month.jpg" alt="Month screen: the whole month as a grid"></td>
-    <td><img src="docs/screenshots/ambient.jpg" alt="Photo screen: a portrait photo shown whole, with a small clock"></td>
   </tr>
 </table>
 
@@ -32,7 +32,8 @@ Ourglass is one cohesive, glanceable design, read from across a room, that a $35
 - **Calendars:** iCloud (CalDAV, with app-specific passwords) for two people plus a shared "family" colour, and any number of **calendar links** (Google Calendar, school, daycare, sports clubs, Outlook: anything iCal/webcal). Recurring events, moved and cancelled occurrences, all-day and multi-day events, time zones and DST.
 - **Meal plan:** a calendar named for meals shows as a 🍽️ "Dinner" row, never as clutter.
 - **Photos:** an iCloud **shared album** (family members add photos from their phones) and/or a **local folder**. Photos are resized, stripped of GPS metadata, and cropped around faces; portrait photos are shown whole, never cut off.
-- **Four screens** that rotate on a schedule you choose: Home, Week, Month, Photo. Arrow keys switch between them: a keyboard, a cheap USB/Bluetooth remote, or (where the TV supports it) the TV remote over HDMI-CEC.
+- **Five screens** that rotate on a schedule you choose: Home, Family, Week, Month, Photo. Arrow keys switch between them: a keyboard, a cheap USB/Bluetooth remote, or (where the TV supports it) the TV remote over HDMI-CEC.
+- **Faces and who:** each person's face (set from a phone) beside what's theirs. The Family screen gives everyone a lane with their events and to-dos; shared Todoist lists show whose each item is, who ticked what off today, and "Priya added Avocado" when something new appears. Headings take a soft colour from the photo on screen.
 - **Weather** from Open-Meteo (free, no API key), with live icons.
 - **Little delights:** emoji picked from event titles, a greeting by time of day, sparkles on birthdays and festivals, countdowns on quiet days. Includes a ready-made preset for Marathi festivals with Marathi names.
 - **Device health on screen:** CPU, memory, temperature and the Pi's under-voltage/throttling flags in a small pill (`SYSTEM_STATS=on|alerts|off`).

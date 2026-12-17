@@ -27,12 +27,13 @@ const atHour = Number(/^(?:\d{4}-\d{2}-\d{2}T)?(\d{1,2}):\d{2}$/.exec(query.get(
 const config: DisplayConfig = {
   timezone: tz,
   locationName: city === 'UTC' ? '' : city,
-  people: { you: { name: 'You' }, partner: { name: 'Partner' }, kids: { name: 'Kids' }, family: { name: 'Family' } },
+  people: { you: { name: 'Sam' }, partner: { name: 'Priya' }, kids: { name: 'Maya' }, family: { name: 'Family' } },
   photoIntervalSeconds: 10,
   views: {
     week: null,
     rotation: [
       { view: 'today', minutes: 1 },
+      { view: 'family', minutes: 1 },
       { view: 'week', minutes: 1 },
       { view: 'month', minutes: 1 },
       { view: 'ambient', minutes: 1 },
@@ -100,18 +101,43 @@ function weather(now: Date): Weather {
 }
 
 /** A shared Todoist project with two sections, as a household would have it. */
-const LISTS: TodoList[] = [
-  {
-    id: 'demo-grocery',
-    name: 'Grocery',
-    items: ['Milk', 'Eggs', 'Bananas', 'Paneer', 'Coriander', 'Coffee beans', 'Dish soap'].map((title, i) => ({ id: `g${i}`, title })),
-  },
-  {
-    id: 'demo-chores',
-    name: 'Chores',
-    items: ['Laundry', 'Water the plants', 'Take out recycling', 'Vacuum upstairs'].map((title, i) => ({ id: `c${i}`, title })),
-  },
-];
+/** Made-up lists: who added each item, whose it is, and what was ticked off this morning. */
+function lists(now: Date): TodoList[] {
+  const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
+  return [
+    {
+      id: 'demo-grocery',
+      name: 'Grocery',
+      items: [
+        { id: 'g0', title: 'Milk', by: 'partner', addedAt: ago(40) },
+        { id: 'g1', title: 'Eggs', by: 'you', addedAt: ago(300) },
+        { id: 'g2', title: 'Bananas', by: 'partner', addedAt: ago(1500) },
+        { id: 'g3', title: 'Paneer', by: 'you', addedAt: ago(2000) },
+        { id: 'g4', title: 'Coriander', by: 'partner', addedAt: ago(2100) },
+        { id: 'g5', title: 'Coffee beans', by: 'you', addedAt: ago(3000) },
+        { id: 'g6', title: 'Dish soap', by: 'partner', addedAt: ago(4000) },
+      ],
+      done: [{ id: 'gd0', title: 'Bread', by: 'you', at: ago(20) }],
+      doneThisWeek: 6,
+    },
+    {
+      id: 'demo-chores',
+      name: 'Chores',
+      items: [
+        { id: 'c0', title: 'Laundry', for: 'partner', by: 'partner', addedAt: ago(200) },
+        { id: 'c1', title: 'Pack Maya’s lunchbox', for: 'you', kids: true, by: 'partner', addedAt: ago(600) },
+        { id: 'c2', title: 'Water the plants', for: 'you', by: 'you', addedAt: ago(900) },
+        { id: 'c3', title: 'Take out recycling', by: 'you', addedAt: ago(1300) },
+        { id: 'c4', title: 'Maya’s swim bag', kids: true, by: 'partner', addedAt: ago(1400) },
+      ],
+      done: [
+        { id: 'cd0', title: 'Unload the dishwasher', for: 'you', by: 'you', at: ago(55) },
+        { id: 'cd1', title: 'Vacuum upstairs', for: 'partner', by: 'partner', at: ago(95) },
+      ],
+      doneThisWeek: 9,
+    },
+  ];
+}
 
 let wobble = 0;
 function system(): SystemStats {
@@ -154,7 +180,7 @@ export async function demoApi<T>(path: string): Promise<T> {
         'photos',
       ),
     '/api/system': () => system(),
-    '/api/lists': () => sourced(LISTS, 'lists'),
+    '/api/lists': () => sourced(lists(now), 'lists'),
   };
   const answer = answers[path];
   if (!answer) throw new Error(`${path} is not part of the demo`);
