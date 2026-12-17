@@ -86,6 +86,13 @@ for 2 hours, and the guest's phone stops working 2 hours after pairing).
 Unpair a lost phone from any grown-up's phone (Family → Phones). Anyone can unpair their own phone (Family → This
 phone).
 
+## Faces and names
+
+In **Family → The people**, type each person's real name (it is how the TV knows who is who on the shared lists),
+and tap their circle to give them a face from a photo: the Pi crops it around the face and the TV shows it beside
+what's theirs. Tap again to change or remove it. Each phone is someone's (picked when pairing): what it adds or ticks
+off is shown on the TV as theirs. **Family → Screens** turns the Family screen on or off and sets its minutes.
+
 ## Typing a sentence (optional)
 
 Set `ANTHROPIC_API_KEY` (from [platform.claude.com](https://platform.claude.com), API keys) and restart. The ＋

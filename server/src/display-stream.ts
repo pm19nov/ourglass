@@ -8,11 +8,12 @@
  * - `refresh` {source}: fetch this source again now (an item, event or photo was added);
  * - `config`  {}: display settings changed; fetch /api/config again;
  * - `photo`   {id}: show this photo now;
- * - `toast`   {text}: a small "Added by Riya" pill.
+ * - `toast`   {text, person?}: a small "Riya added Milk" pill, with that person's face.
  *
  * If the stream is down, the display still polls as before: this only makes things faster.
  */
 import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { Person } from '../../shared/types.js';
 
 export type DisplayEvent =
   | { type: 'key'; key: string }
@@ -20,7 +21,7 @@ export type DisplayEvent =
   | { type: 'refresh'; source: 'lists' | 'events' | 'photos' }
   | { type: 'config' }
   | { type: 'photo'; id: string }
-  | { type: 'toast'; text: string };
+  | { type: 'toast'; text: string; person?: Person };
 
 const isLoopback = (ip: string) => ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
 /** A comment line every 25 s keeps idle connections (and anything between) from timing out. */

@@ -3,7 +3,8 @@
  * Pure, so the server, the display and the tests agree.
  */
 import { eventEmoji } from './emoji.js';
-import type { TodoList } from './types.js';
+import { itemFace } from './people.js';
+import type { Person, TodoList } from './types.js';
 
 /** A list's emoji from its name; a plain notepad when nothing fits. */
 export function listEmoji(name: string): string {
@@ -107,10 +108,12 @@ export interface ShownList {
   emoji: string;
   /** All unchecked items, the count beside the name. */
   total: number;
-  /** The items that fit, in Todoist's order. */
-  items: { id: string; title: string; emoji: string | null }[];
+  /** The items that fit, in Todoist's order, with whose face to show (owner, else the kids when about them). */
+  items: { id: string; title: string; emoji: string | null; face: Person | null }[];
   /** How many didn't fit ("+3 more"). */
   more: number;
+  /** How many were ticked off today ("✓ 3"). */
+  doneToday: number;
 }
 
 /**
@@ -127,8 +130,9 @@ export function shownLists(lists: TodoList[], perList: number): ShownList[] {
       name: l.name,
       emoji: listEmoji(l.name),
       total: l.items.length,
-      items: l.items.slice(0, fit).map((i) => ({ id: i.id, title: i.title, emoji: itemEmoji(i.title) })),
+      items: l.items.slice(0, fit).map((i) => ({ id: i.id, title: i.title, emoji: itemEmoji(i.title), face: itemFace(i) })),
       more: l.items.length - fit,
+      doneToday: l.done?.length ?? 0,
     };
   });
 }

@@ -163,6 +163,7 @@ export function renderRemote(view: HTMLElement, app: App): void {
       'div',
       { class: 'chips' },
       screen('today', 'Today', '🗓️'),
+      screen('family', 'Family', '👨‍👩‍👧'),
       screen('week', 'Week', '📅'),
       screen('month', 'Month', '🗓'),
       screen('ambient', 'Photos', '🖼️'),

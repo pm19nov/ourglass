@@ -2,7 +2,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { DEFAULT_NIGHT } from '../../shared/brief.js';
 import { parseClockTime, type TvSchedule } from '../../shared/tvSchedule.js';
-import { parseHoursRange, parseRotation } from '../../shared/views.js';
+import { DEFAULT_ROTATION, parseHoursRange, parseRotation } from '../../shared/views.js';
 import { parseWorldClocks, type WorldClock } from '../../shared/worldClock.js';
 import type { ClockFormat, SystemStatsMode, TemperatureUnit, ViewSchedule, WeekStart } from '../../shared/types.js';
 import { type Feed, parseFeeds } from './calendar/feeds.js';
@@ -110,7 +110,7 @@ const schema = z
       }),
     VIEW_ROTATION: z
       .string()
-      .default('today:3, week:1, month:1, ambient:1')
+      .default(DEFAULT_ROTATION)
       .transform((v, ctx) => {
         try {
           return parseRotation(v);

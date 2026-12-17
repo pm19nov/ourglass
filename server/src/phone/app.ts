@@ -46,6 +46,8 @@ import type { Config } from '../config.js';
 import type { DisplayStream } from '../display-stream.js';
 import type { SettingsStore } from '../settings-store.js';
 import { addTask, closeTask, deleteTask, reopenTask } from '../todoist.js';
+import type { TickLog } from '../ticks.js';
+import { FACE_PEOPLE, type FaceStore } from '../faces.js';
 import type { AccessVerifier } from './access.js';
 import { type Device, type DeviceStore, GUEST_HOURS, type PairingCodes } from './devices.js';
 import type { PushService } from './push.js';
@@ -67,6 +69,10 @@ export interface PhoneDeps {
   events: EventWriter | null;
   assistant: Assistant | null;
   push: PushService | null;
+  /** Who ticked what off (Todoist credits the shared token's owner). */
+  ticks?: TickLog;
+  /** Each person's face on the TV. */
+  faces?: FaceStore;
   tv: { wake(): Promise<boolean>; off(): Promise<boolean>; status(): Home['tv'] } | null;
   /** The display's last heartbeat. */
   display: () => { view: string; lastSeenSecondsAgo: number } | null;
@@ -320,8 +326,57 @@ export async function buildPhoneApp(deps: PhoneDeps): Promise<FastifyInstance> {
       push: !!deps.push,
       tv: !!deps.tv,
     },
+    faces: Object.fromEntries(
+      FACE_PEOPLE.flatMap((p) => {
+        const url = deps.faces?.url(p);
+        return url ? [[p, url.replace('/faces/', '/api/phone/faces/')]] : [];
+      }),
+    ),
     timezone: config.timezone,
     clock: config.display.clock,
+  });
+
+  // ---------- Faces (Family → The people) ----------
+
+  const facePerson = (req: { params: unknown }) => {
+    const p = (req.params as { person: string }).person.replace(/\.jpg$/, '') as Person;
+    return FACE_PEOPLE.includes(p) ? p : null;
+  };
+
+  app.get('/api/phone/faces/:person', async (req, reply) => {
+    if (!need(req, reply, 'home')) return;
+    const p = facePerson(req);
+    if (!p || !deps.faces?.url(p)) return reply.code(404).send({ error: 'No face yet.' });
+    return reply
+      .type('image/jpeg')
+      .header('cache-control', 'private, max-age=604800, immutable')
+      .send(await readFile(path.join(deps.faces.dir, `${p}.jpg`)));
+  });
+
+  app.post('/api/phone/faces/:person', async (req, reply) => {
+    const d = need(req, reply, 'settings');
+    if (!d) return;
+    const p = facePerson(req);
+    if (!p || !deps.faces) return reply.code(404).send({ error: 'No such person.' });
+    if (!Buffer.isBuffer(req.body) || req.body.length < 100) return reply.code(400).send({ error: 'Send a photo.' });
+    try {
+      await deps.faces.set(p, req.body);
+    } catch (err) {
+      req.log.warn(`phone: a face photo couldn't be read (${(err as Error).message.slice(0, 80)})`);
+      return reply.code(415).send({ error: 'That photo couldn’t be read. Try a JPEG.' });
+    }
+    deps.stream.send({ type: 'config' });
+    return me(d);
+  });
+
+  app.delete('/api/phone/faces/:person', async (req, reply) => {
+    const d = need(req, reply, 'settings');
+    if (!d) return;
+    const p = facePerson(req);
+    if (!p || !deps.faces) return reply.code(404).send({ error: 'No such person.' });
+    await deps.faces.remove(p);
+    deps.stream.send({ type: 'config' });
+    return me(d);
   });
 
   app.get('/api/phone/me', async (req, reply) => {
@@ -477,7 +532,7 @@ export async function buildPhoneApp(deps: PhoneDeps): Promise<FastifyInstance> {
     return result;
   });
 
-  const itemAction = (path: string, run: (token: string, id: string) => Promise<void>, ability: Ability = 'lists') =>
+  const itemAction = (path: string, run: (token: string, id: string, d: Device) => Promise<void>, ability: Ability = 'lists') =>
     app.post(path, async (req, reply) => {
       const d = need(req, reply, ability);
       if (!d) return;
@@ -488,15 +543,21 @@ export async function buildPhoneApp(deps: PhoneDeps): Promise<FastifyInstance> {
       const body = z.object({ actionId }).safeParse(req.body ?? {});
       if (!body.success) return reply.code(400).send({ error: 'That request didn’t look right.' });
       await once(d, body.data.actionId, async () => {
-        await run(token, id);
+        await run(token, id, d);
         return { ok: true };
       });
       await deps.sources.lists.refreshNow();
       deps.stream.send({ type: 'refresh', source: 'lists' });
       return { ok: true };
     });
-  itemAction('/api/phone/items/:id/done', (t, id) => closeTask(t, id));
-  itemAction('/api/phone/items/:id/undo-done', (t, id) => reopenTask(t, id));
+  itemAction('/api/phone/items/:id/done', async (t, id, d) => {
+    await closeTask(t, id);
+    await deps.ticks?.record(id, d.person).catch(() => {});
+  });
+  itemAction('/api/phone/items/:id/undo-done', async (t, id) => {
+    await reopenTask(t, id);
+    await deps.ticks?.forget(id).catch(() => {});
+  });
   itemAction('/api/phone/items/:id/remove', (t, id) => deleteTask(t, id));
 
   // ---------- Events ----------

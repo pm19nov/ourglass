@@ -2,12 +2,18 @@ import { describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../server/src/config.js';
 import type { TodoList } from '../shared/types.js';
 import {
+  announcements,
   buildLists,
+  dayAndWeekStart,
+  doneWithWho,
   fetchTodoLists,
+  itemWithWho,
   normaliseName,
+  type TodoistCompleted,
   type TodoistProject,
   type TodoistSection,
   type TodoistTask,
+  type Who,
 } from '../server/src/todoist.js';
 
 // Obviously fake and low-entropy, so secret scanners (gitleaks in CI) don't mistake it for a real token.
@@ -47,6 +53,10 @@ const task = (
   child_order: 0,
   checked: false,
   is_deleted: false,
+  added_by_uid: null,
+  responsible_uid: null,
+  added_at: null,
+  description: null,
   ...extra,
 });
 
@@ -213,5 +223,197 @@ describe('Todoist settings', () => {
     expect(() =>
       loadConfig({ ...base, TODOIST_API_TOKEN: 'https://ext.todoist.com/export/ical/todoist?user_id=1&ical_token=abc' }),
     ).toThrow(/TODOIST_API_TOKEN/);
+  });
+});
+
+// ---------- Who added, owns and ticked off each item ----------
+
+const names = { you: 'Sam', partner: 'Priya', kids: 'Maya', family: 'Family' };
+const users = new Map([
+  ['u-sam', 'Sam Lee'],
+  ['u-priya', 'Priya'],
+]);
+const NOW = new Date('2026-12-16T15:00:00Z'); // Wednesday, 10 AM in New York
+const NY = 'America/New_York';
+const starts = dayAndWeekStart(NOW, NY, 0);
+const done = (id: string, content: string, completed_at: string, extra: Partial<TodoistCompleted> = {}): TodoistCompleted => ({
+  id,
+  project_id: 'home',
+  section_id: 'chores',
+  parent_id: null,
+  content,
+  completed_at,
+  completed_by_uid: null,
+  responsible_uid: null,
+  ...extra,
+});
+const who = (extra: Partial<Who> = {}): Who => ({ names, users, completed: [], ticks: new Map(), ...starts, ...extra });
+
+describe('who: open items', () => {
+  it('credits Todoist’s own record to the person with that first name', () => {
+    const item = itemWithWho(task('t', 'home', 'grocery', 'Avocado', { added_by_uid: 'u-priya', added_at: '2026-12-16T14:00:00Z' }), who());
+    expect(item).toEqual({ id: 't', title: 'Avocado', by: 'partner', addedAt: '2026-12-16T14:00:00Z' });
+  });
+
+  it('trusts the phone app’s note over Todoist (which credits the shared token’s owner)', () => {
+    const t = task('t', 'home', 'grocery', 'Milk', { added_by_uid: 'u-sam', description: 'Added by Priya with Ourglass' });
+    expect(itemWithWho(t, who())).toMatchObject({ by: 'partner', fromPhone: true });
+    // A note naming nobody we know (a placeholder name) credits nobody, rather than the token's owner.
+    const unknown = task('t', 'home', 'grocery', 'Milk', { added_by_uid: 'u-sam', description: 'Added by You with Ourglass' });
+    expect(itemWithWho(unknown, who()).by).toBeUndefined();
+  });
+
+  it('owner: the assignee, else a "Name:" prefix (taken off the title)', () => {
+    expect(itemWithWho(task('t', 'home', 'chores', 'Laundry', { responsible_uid: 'u-sam' }), who()).for).toBe('you');
+    expect(itemWithWho(task('t', 'home', 'chores', 'Priya: renew passport'), who())).toMatchObject({
+      for: 'partner',
+      title: 'Renew passport',
+    });
+    expect(itemWithWho(task('t', 'home', 'chores', 'Laundry'), who()).for).toBeUndefined();
+  });
+
+  it('marks items about a kid, even when a grown-up owns them', () => {
+    expect(itemWithWho(task('t', 'home', 'chores', 'Maya’s medicine pickup', { responsible_uid: 'u-sam' }), who())).toMatchObject({
+      for: 'you',
+      kids: true,
+    });
+  });
+
+  it('leaves unknown users alone', () => {
+    expect(itemWithWho(task('t', 'home', 'chores', 'Laundry', { added_by_uid: 'u-guest', responsible_uid: 'u-guest' }), who())).toEqual({
+      id: 't',
+      title: 'Laundry',
+    });
+  });
+});
+
+describe('who: ticked off', () => {
+  it('trusts the tick log (a phone) over Todoist’s record', () => {
+    const d = done('d', 'Vacuum', '2026-12-16T14:30:00Z', { completed_by_uid: 'u-sam' });
+    expect(doneWithWho(d, who()).by).toBe('you');
+    expect(doneWithWho(d, who({ ticks: new Map([['d', 'partner']]) })).by).toBe('partner');
+  });
+
+  it('keeps today’s done items on each list, newest first, and counts the week', () => {
+    const completed = [
+      done('d1', 'Vacuum', '2026-12-16T13:00:00Z', { completed_by_uid: 'u-priya' }),
+      done('d2', 'Dishes', '2026-12-16T14:30:00Z', { completed_by_uid: 'u-sam' }),
+      done('d3', 'Sheets', '2026-12-14T20:00:00Z'), // Monday: this week, not today
+      done('d4', 'Windows', '2026-12-12T20:00:00Z'), // last Saturday: not this week (weeks start on Sunday)
+      done('d5', 'Sub-step', '2026-12-16T14:00:00Z', { parent_id: 'd2' }),
+      done('g1', 'Eggs', '2026-12-16T14:00:00Z', { section_id: 'grocery' }),
+    ];
+    const lists = buildLists(projects, sections, tasks, ['Home'], undefined, who({ completed }));
+    const chores = lists.find((l) => l.id === 'chores')!;
+    expect(chores.done!.map((d) => [d.title, d.by])).toEqual([
+      ['Dishes', 'you'],
+      ['Vacuum', 'partner'],
+    ]);
+    expect(chores.doneThisWeek).toBe(3);
+    expect(lists.find((l) => l.id === 'grocery')!.done!.map((d) => d.title)).toEqual(['Eggs']);
+  });
+
+  it('starts the week on the household’s first day', () => {
+    expect(new Date(starts.todayStart).toISOString()).toBe('2026-12-16T05:00:00.000Z');
+    expect(new Date(starts.weekStart).toISOString()).toBe('2026-12-13T05:00:00.000Z'); // Sunday
+    expect(new Date(dayAndWeekStart(NOW, NY, 1).weekStart).toISOString()).toBe('2026-12-14T05:00:00.000Z'); // Monday
+  });
+});
+
+describe('fetchTodoLists with people', () => {
+  const page = (results: unknown[]) => new Response(JSON.stringify({ results, next_cursor: null }));
+
+  it('reads collaborators of the shared projects shown, and what was ticked off since the week began', async () => {
+    const urls: URL[] = [];
+    const fetchImpl = (async (url: URL | string) => {
+      const u = new URL(String(url));
+      urls.push(u);
+      if (u.pathname.endsWith('/projects')) return page([projects[1]]);
+      if (u.pathname.endsWith('/sections')) return page([sections[0]]);
+      if (u.pathname.endsWith('/tasks')) return page([task('t1', 'home', 'chores', 'Laundry', { responsible_uid: 'u-priya' })]);
+      if (u.pathname.endsWith('/collaborators')) return page([{ id: 'u-priya', name: 'Priya', email: 'priya@example.com' }]);
+      if (u.pathname.endsWith('/by_completion_date')) {
+        return new Response(
+          JSON.stringify({ items: [done('d1', 'Dishes', '2026-12-16T14:00:00Z', { completed_by_uid: 'u-priya' })], next_cursor: null }),
+        );
+      }
+      return new Response('nope', { status: 404 });
+    }) as typeof fetch;
+    const lists = await fetchTodoLists({
+      token: FAKE_TOKEN,
+      lists: [],
+      fetchImpl,
+      people: { names: () => names, timeZone: NY, weekStart: 0, now: () => NOW },
+    });
+    expect(lists[0]!.items[0]).toMatchObject({ title: 'Laundry', for: 'partner' });
+    expect(lists[0]!.done).toEqual([{ id: 'd1', title: 'Dishes', by: 'partner', at: '2026-12-16T14:00:00Z' }]);
+    const completed = urls.find((u) => u.pathname.endsWith('/by_completion_date'))!;
+    expect(completed.searchParams.get('since')).toBe('2026-12-13T05:00:00.000Z');
+    expect(urls.some((u) => u.pathname === '/api/v1/projects/home/collaborators')).toBe(true);
+  });
+
+  it('still shows the lists when the who-calls fail', async () => {
+    const warnings: string[] = [];
+    const fetchImpl = (async (url: URL | string) => {
+      const u = new URL(String(url));
+      if (u.pathname.endsWith('/projects')) return page([projects[1]]);
+      if (u.pathname.endsWith('/sections')) return page([sections[0]]);
+      if (u.pathname.endsWith('/tasks')) return page([task('t1', 'home', 'chores', 'Laundry')]);
+      return new Response('down', { status: 503 });
+    }) as typeof fetch;
+    const lists = await fetchTodoLists({
+      token: FAKE_TOKEN,
+      lists: [],
+      fetchImpl,
+      warn: (m) => warnings.push(m),
+      people: { names: () => names, timeZone: NY, weekStart: 0, now: () => NOW },
+    });
+    expect(lists[0]!.items).toEqual([{ id: 't1', title: 'Laundry' }]);
+    expect(lists[0]!.done).toEqual([]);
+    expect(warnings).toHaveLength(2);
+    expect(warnings.join(' ')).not.toContain(FAKE_TOKEN);
+  });
+});
+
+describe('announcements (new items on the TV)', () => {
+  const list = (items: TodoList['items'], name = 'Grocery'): TodoList => ({ id: name, name, items });
+  const fresh = '2026-12-16T14:55:00Z';
+  const now = Date.parse('2026-12-16T15:00:00Z');
+
+  it('says nothing on the first refresh', () => {
+    expect(announcements(null, [list([{ id: 'a', title: 'Milk', by: 'partner', addedAt: fresh }])], names, now)).toEqual([]);
+  });
+
+  it('names who added what, grouped by person', () => {
+    const before = [list([{ id: 'a', title: 'Milk' }])];
+    const after = [
+      list([
+        { id: 'a', title: 'Milk' },
+        { id: 'b', title: 'Avocado', by: 'partner', addedAt: fresh },
+        { id: 'c', title: 'Eggs', by: 'partner', addedAt: fresh },
+        { id: 'd', title: 'Bread', addedAt: fresh },
+      ]),
+    ];
+    expect(announcements(before, after, names, now)).toEqual([
+      { text: 'Priya added Avocado and Eggs', person: 'partner' },
+      { text: 'Bread added to Grocery' },
+    ]);
+  });
+
+  it('skips the phone app’s own items and old items (a refresh after an outage)', () => {
+    const before = [list([])];
+    const after = [
+      list([
+        { id: 'p', title: 'Milk', by: 'partner', addedAt: fresh, fromPhone: true },
+        { id: 'o', title: 'Old', by: 'partner', addedAt: '2026-12-15T09:00:00Z' },
+        { id: 'n', title: 'No date', by: 'partner' },
+      ]),
+    ];
+    expect(announcements(before, after, names, now)).toEqual([]);
+  });
+
+  it('shortens a long batch', () => {
+    const after = [list(['A', 'B', 'C', 'D'].map((t) => ({ id: t, title: t, by: 'you' as const, addedAt: fresh })))];
+    expect(announcements([list([])], after, names, now)).toEqual([{ text: 'Sam added A and 3 more', person: 'you' }]);
   });
 });

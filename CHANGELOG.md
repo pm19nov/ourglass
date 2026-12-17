@@ -4,6 +4,33 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 
 ## [Unreleased]
 
+## [0.5.0] – 2026-12-17
+
+### Added
+- **Faces:** each person can have a face on the TV, set from a grown-up's phone (Family → The people → tap the
+  circle). The Pi crops the photo around the face (320 px, metadata removed). Without one, their initial shows in
+  their colour.
+- **Who, on the shared lists:** each Todoist item shows the face of whose it is: its assignee, else a "Name:" at
+  the start of the title (shown without it), else one of the kids when the title names them. A list's head adds
+  "✓ 3" for what was ticked off today.
+- **A list opened full screen** (OK on it) gets a column per person plus "Anyone": who added each item and when,
+  today's ticked-off items (faded, with who did them), and "9 done together this week".
+- **"Priya added Avocado"** on the TV with her face, for anything new on the lists, wherever it was added
+  (Todoist, an assistant, the phone app).
+- **The Family screen**, after Home: a lane per person with their face, today's events and their list items, and
+  "Everyone" along the bottom (shared events, dinner, what nobody has taken). Events on a shared calendar go to a
+  person's lane when the title names them ("Maya's checkup"). Plan: docs/plans/08-family-faces-and-who.md.
+- **Photo glass:** headings take a soft accent colour from the photo on screen (warm for a sunset, cool for the sea).
+
+### Changed
+- The default `VIEW_ROTATION` is now `today:3, family:1, week:1, month:1, ambient:1`. A rotation already set in
+  `.env` is kept: add `family:1`, or use Family → Screens on the phone.
+- Who added and ticked off items comes from Todoist's own records (right for everyone using their own Todoist
+  account). Actions from the phone app are credited to the phone's person: a note on added items, as before, and a
+  small tick log on the Pi (`DATA_DIR/phone/ticks.json`, two weeks at most) for ticks.
+- Real names in `NAME_YOU`, `NAME_PARTNER` and `NAME_KIDS` now matter more: they're how Todoist members and titles
+  are matched to people.
+
 ## [0.4.0] – 2026-12-16
 
 ### Added
