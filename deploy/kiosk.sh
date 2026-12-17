@@ -39,6 +39,10 @@ fi
 [ -n "$BROWSER" ] || { echo "Chromium is not installed: sudo apt install chromium" >&2; exit 1; }
 # Without these (the wrapper sets them), Chromium shows a "Google API keys are missing" bar across the screen.
 export GOOGLE_API_KEY=no GOOGLE_DEFAULT_CLIENT_ID=no GOOGLE_DEFAULT_CLIENT_SECRET=no
+# Chromium draws on Wayland (--ozone-platform=wayland) and needs no X display. With DISPLAY set, a GPU probe a few
+# minutes after start (Vulkan's X11 support) connects to :0, labwc starts Xwayland for it, and Raspberry Pi OS's
+# Xwayland wrapper adds xsettingsd, which then keeps Xwayland running all day (measured: ~90 MB).
+unset DISPLAY
 
 # Memory: no extensions, no sync or background services, no spare renderer kept warm for a next tab that never comes,
 # no media router (casting). Translate is off so no bar ever offers to translate the page.

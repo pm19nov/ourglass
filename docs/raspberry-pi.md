@@ -108,6 +108,7 @@ without the parts of the desktop nobody sees behind it:
 | File portals (`xdg-desktop-portal*`) | ~30 MB | File pickers, screen sharing, opening links in other apps |
 | USB, phone and camera monitors (`gvfs`) | ~10 MB | USB sticks and phones showing up on the desktop |
 | Chromium's accessibility tree, extensions and background services | see below | Screen readers, browser extensions |
+| Xwayland (X11 apps), by starting Chromium without `DISPLAY` | ~90 MB | X11-only programs on the display |
 
 Chromium is started directly (`/usr/lib/chromium/chromium`), not through Raspberry Pi OS's `chromium` wrapper, which
 adds `--force-renderer-accessibility` and loads extensions; the flags that matter on a Pi (GLES graphics, GPU
