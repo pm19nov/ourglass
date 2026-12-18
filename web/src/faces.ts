@@ -8,9 +8,10 @@ import { h } from './dom.js';
 
 export type FaceSize = 'xs' | 'sm' | 'md' | 'lg';
 
-export function face(people: DisplayConfig['people'], person: Person, size: FaceSize): HTMLElement {
+/** `faded`: the person added it but nobody has taken it yet. */
+export function face(people: DisplayConfig['people'], person: Person, size: FaceSize, faded = false): HTMLElement {
   const p = people[person];
-  const el = h('span', { class: `g-face face-${size} tone-${person}`, 'aria-hidden': 'true' });
+  const el = h('span', { class: `g-face face-${size} tone-${person}${faded ? ' faded' : ''}`, 'aria-hidden': 'true' });
   if (p.face) el.append(h('img', { src: p.face, alt: '', decoding: 'async' }));
   else el.append(initialOf(p.name, person));
   return el;

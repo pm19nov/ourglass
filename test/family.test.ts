@@ -50,7 +50,11 @@ describe('the Family screen', () => {
         { id: 'c3', title: 'Maya laundry', kids: true },
         { id: 'c4', title: 'Recycling' },
       ],
-      done: [{ id: 'd1', title: 'Vacuum', for: 'partner', by: 'partner', at: '2026-12-16T14:00:00Z' }],
+      done: [
+        { id: 'd1', title: 'Vacuum', for: 'partner', by: 'partner', at: '2026-12-16T14:00:00Z' },
+        { id: 'd2', title: 'Maya bath', kids: true, by: 'you', at: '2026-12-16T15:00:00Z' },
+        { id: 'd3', title: 'Maya bottles', kids: true, at: '2026-12-16T15:30:00Z' },
+      ],
     },
     {
       id: 'grocery',
@@ -68,22 +72,23 @@ describe('the Family screen', () => {
     { ...ev('m1', 'Pav bhaji', 'family', 19), kind: 'meal' as const },
   ];
 
-  it('gives each person their events and list items, done ones last', () => {
+  it('gives each grown-up their events and list items, done ones last; the kids only their events', () => {
     const day = familyDay(events, lists, names, NOW, NY);
     expect(day.lanes.map((l) => l.person)).toEqual(['you', 'partner', 'kids']);
     const [sam, priya, maya] = day.lanes;
     expect(sam!.events.map((i) => i.event.title)).toEqual(['Dentist']);
-    expect(sam!.todos.map((t) => t.title)).toEqual(['Maya medicine pickup']);
+    // A chore about Maya is the job of whoever has it, and of whoever did it once done.
+    expect(sam!.todos.map((t) => [t.title, t.done])).toEqual([
+      ['Maya medicine pickup', false],
+      ['Maya bath', true],
+    ]);
     expect(priya!.todos.map((t) => [t.title, t.done])).toEqual([
       ['Laundry', false],
       ['Vacuum', true],
     ]);
     expect(maya!.events.map((i) => i.event.title)).toEqual(['Maya’s checkup']);
-    // The kids' lane shows who is doing each of their things.
-    expect(maya!.todos.map((t) => [t.title, t.doer])).toEqual([
-      ['Maya medicine pickup', 'you'],
-      ['Maya laundry', undefined],
-    ]);
+    // A baby has no chores: nothing from the lists in the kids' lane.
+    expect(maya!.todos).toEqual([]);
   });
 
   it('puts shared events, dinner and untaken items under Everyone', () => {
@@ -91,7 +96,8 @@ describe('the Family screen', () => {
     expect(day.everyone.map((i) => i.event.title)).toEqual(['Farmers market']);
     expect(day.meals.map((m) => m.title)).toEqual(['Pav bhaji']);
     expect(day.open).toEqual([
-      { listId: 'chores', name: 'Chores', count: 1 },
+      // Recycling, and Maya laundry that nobody has taken.
+      { listId: 'chores', name: 'Chores', count: 2 },
       { listId: 'grocery', name: 'Grocery', count: 2 },
     ]);
   });

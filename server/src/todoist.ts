@@ -214,12 +214,21 @@ const userPerson = (uid: string | null, who: Who): Person | undefined => {
  * One open item with its people. Added by: the phone app's note, else Todoist's own record. For: the assignee, else a
  * "Name:" prefix (dropped from the title, since the face says it). About the kids: one of them is named in it.
  */
+/** The default names the phone app writes before anyone is named: "Added by You with Ourglass". */
+function placeholderPerson(name: string): 'you' | 'partner' | null {
+  const n = name.trim().toLowerCase();
+  return n === 'you' ? 'you' : n === 'partner' ? 'partner' : null;
+}
+
 export function itemWithWho(t: TodoistTask, who: Who): TodoItem {
   const content = t.content.trim();
   const prefix = prefixPerson(content, who.names);
   const author = ourglassAuthor(t.description);
-  // Added through the phone app: Todoist credits the token's owner, so only the note can say who (or nobody).
-  const by = author !== null ? (personByName(author, who.names) ?? undefined) : userPerson(t.added_by_uid, who);
+  // Added through the phone app: Todoist credits the token's owner, so the note says who. A note from before the
+  // person was named ("You", "Partner") still says which of them it was; one naming nobody we know (an old
+  // nickname) falls back to Todoist's record.
+  const fromNote = author === null ? null : (personByName(author, who.names) ?? placeholderPerson(author));
+  const by = fromNote ?? userPerson(t.added_by_uid, who);
   const owner = userPerson(t.responsible_uid, who) ?? prefix?.person;
   return {
     id: t.id,

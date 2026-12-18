@@ -37,7 +37,8 @@ What Todoist can't know:
    and their list items, and "Everyone" along the bottom (shared events, dinner, what nobody has taken).
    - Events go to a lane by their calendar's person (`you`, `partner`, `kids`), or, on a shared calendar, by a name
      at the start of the title or a kid named in it ("Maya's 9-month checkup").
-   - The kids' lane lists what is about them, with the face of whoever is doing it.
+   - The kids' lane holds only their events: a chore about a kid is a grown-up's job, so it goes to whoever has it
+     (or did it), and one nobody has taken counts under Everyone.
    - No timeline: decided against (December 2026) as too much for the wall.
 6. **Photo glass:** headings and labels take a soft accent colour from the photo on screen (a sunset makes them
    warm, the sea cool). The panes already show the blurred photo; this adds the accent.

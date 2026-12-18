@@ -4,6 +4,17 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 
 ## [Unreleased]
 
+## [0.5.1] – 2026-12-17
+
+### Fixed
+- **The Family screen:** the kids' lane no longer lists chores ("For Maya: Maya laundry"). A chore about a kid goes
+  in the lane of the grown-up it's assigned to, or of whoever ticked it off; one nobody has taken counts with the
+  open items under Everyone. The kids' lane shows their events.
+- **Faces on the Home screen's lists:** every item now has a circle: whose it is, else (faded) who added it, else
+  an empty circle when nobody is known.
+- **Who added it:** an item added from the phone app before the grown-ups were named ("Added by You"), or under an
+  old name, is now credited to the right person instead of nobody.
+
 ## [0.5.0] – 2026-12-17
 
 ### Added

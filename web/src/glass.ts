@@ -791,7 +791,10 @@ function renderLists(ctx: Ctx): Node[] {
                 { class: 'g-item' },
                 i.emoji ? h('span', { class: 'g-item-emoji' }, i.emoji) : h('span', { class: 'g-item-dot' }),
                 h('span', { class: 'g-item-title' }, i.title),
-                i.face ? face(ctx.config.people, i.face, 'xs') : null,
+                // Every row has a circle: whose it is, else (faded) who added it, else an empty one.
+                i.face
+                  ? face(ctx.config.people, i.face, 'xs', !i.owned)
+                  : h('span', { class: 'g-face face-xs face-none', 'aria-hidden': 'true' }),
               ),
             )),
         l.more ? h('div', { class: 'g-item more' }, `+${l.more} more`) : null,
@@ -834,7 +837,7 @@ function renderLane(ctx: Ctx, lane: Lane): Node[] {
       ),
     ),
     lane.moreEvents ? h('div', { class: 'g-lane-more' }, `+${lane.moreEvents} more`) : null,
-    lane.todos.length ? h('div', { class: 'g-lane-label' }, person === 'kids' ? `For ${ctx.config.people.kids.name}` : 'To do') : null,
+    lane.todos.length ? h('div', { class: 'g-lane-label' }, 'To do') : null,
     ...lane.todos.map((t) => {
       const emoji = itemEmoji(t.title);
       return h(
@@ -846,7 +849,6 @@ function renderLane(ctx: Ctx, lane: Lane): Node[] {
             ? h('span', { class: 'g-item-emoji' }, emoji)
             : h('span', { class: `g-lane-bullet tone-${person}` }),
         h('span', { class: 'g-lane-todo-title' }, t.title),
-        t.doer ? face(ctx.config.people, t.doer, 'xs') : null,
       );
     }),
     lane.moreTodos ? h('div', { class: 'g-lane-more' }, `+${lane.moreTodos} more`) : null,

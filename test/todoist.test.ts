@@ -258,9 +258,12 @@ describe('who: open items', () => {
   it('trusts the phone app’s note over Todoist (which credits the shared token’s owner)', () => {
     const t = task('t', 'home', 'grocery', 'Milk', { added_by_uid: 'u-sam', description: 'Added by Priya with Ourglass' });
     expect(itemWithWho(t, who())).toMatchObject({ by: 'partner', fromPhone: true });
-    // A note naming nobody we know (a placeholder name) credits nobody, rather than the token's owner.
-    const unknown = task('t', 'home', 'grocery', 'Milk', { added_by_uid: 'u-sam', description: 'Added by You with Ourglass' });
-    expect(itemWithWho(unknown, who()).by).toBeUndefined();
+    // A note from before the grown-ups were named still says which of them it was.
+    const early = task('t', 'home', 'grocery', 'Milk', { added_by_uid: 'u-sam', description: 'Added by Partner with Ourglass' });
+    expect(itemWithWho(early, who()).by).toBe('partner');
+    // A note naming nobody we know (an old nickname) falls back to Todoist's record.
+    const nick = task('t', 'home', 'grocery', 'Milk', { added_by_uid: 'u-sam', description: 'Added by Sammy with Ourglass' });
+    expect(itemWithWho(nick, who()).by).toBe('you');
   });
 
   it('owner: the assignee, else a "Name:" prefix (taken off the title)', () => {

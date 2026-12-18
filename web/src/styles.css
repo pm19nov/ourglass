@@ -1882,6 +1882,15 @@ body.demo {
 .g-item .g-face {
   margin-left: auto;
 }
+/* Added by this person, not taken by anyone yet. */
+.g-face.faded {
+  opacity: 0.5;
+}
+/* Nobody known: an empty circle keeps the rows lined up. */
+.g-face.face-none {
+  border: 2.5px dashed rgba(255, 255, 255, 0.3);
+  background: none;
+}
 
 /* "Priya added Avocado", with her face. */
 .remote-hint.with-face {
