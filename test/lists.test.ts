@@ -76,3 +76,27 @@ describe('shownLists', () => {
     expect(shownLists([], 5)).toEqual([]);
   });
 });
+
+describe('shownLists faces', () => {
+  it('shows whose each item is, else who added it, else nobody', () => {
+    const [chores] = shownLists(
+      [
+        {
+          id: 'c',
+          name: 'Chores',
+          items: [
+            { id: '1', title: 'Laundry', for: 'partner', by: 'you' },
+            { id: '2', title: 'Milk', by: 'you' },
+            { id: '3', title: 'Bins' },
+          ],
+        },
+      ],
+      5,
+    );
+    expect(chores!.items.map((i) => [i.face, i.owned])).toEqual([
+      ['partner', true],
+      ['you', false],
+      [null, false],
+    ]);
+  });
+});

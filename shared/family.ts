@@ -3,13 +3,14 @@
  *
  * - An event goes to the lane of its calendar's person; a shared (family) calendar's event goes by a "Name:" at the
  *   start of its title or a kid named in it ("Maya's 9-month checkup"); anything else is for everyone.
- * - A list item goes to its owner (Todoist assignee or "Name:"); one about a kid also shows in the kids' lane, with
- *   the face of whoever is doing it.
+ * - A list item goes to the grown-up who owns it (Todoist assignee or "Name:"); once done, to whoever did it if nobody
+ *   owned it. The kids' lane holds only the kids' events: a chore about a kid ("Maya laundry") is a grown-up's job,
+ *   and one nobody has taken counts with the open items under Everyone.
  */
 import { type AgendaItem, eventsOnDay, keepUpcoming, type MealItem, mealsOn } from './agenda.js';
 import { firstNames, NAMED_PEOPLE, type NamedPerson, type Names, personInTitle } from './people.js';
 import { dateKey } from './time.js';
-import type { CalendarEvent, Person, TodoItem, TodoList } from './types.js';
+import type { CalendarEvent, Person, TodoList } from './types.js';
 
 export { itemFace } from './people.js';
 
@@ -19,13 +20,16 @@ export function eventPerson(event: CalendarEvent, names: Names): NamedPerson | n
   return personInTitle(event.title, names);
 }
 
+/** The grown-up a list item belongs to, if any: kids are never given chores. */
+function grownUp(p: Person | undefined): 'you' | 'partner' | null {
+  return p === 'you' || p === 'partner' ? p : null;
+}
+
 export interface LaneTodo {
   id: string;
   listId: string;
   title: string;
   done: boolean;
-  /** In the kids' lane: who is doing it (when someone is). */
-  doer?: Person;
 }
 
 export interface Lane {
@@ -75,25 +79,13 @@ export function familyDay(
 
   const todosFor = (p: NamedPerson): LaneTodo[] => {
     const out: LaneTodo[] = [];
+    if (p === 'kids') return out;
     for (const list of lists) {
-      const mine = (i: Pick<TodoItem, 'for' | 'kids'>) => i.for === p || (p === 'kids' && i.kids === true);
-      for (const i of list.items.filter(mine)) {
-        out.push({
-          id: i.id,
-          listId: list.id,
-          title: i.title,
-          done: false,
-          ...(p === 'kids' && i.for && i.for !== 'kids' ? { doer: i.for } : {}),
-        });
+      for (const i of list.items.filter((i) => grownUp(i.for) === p)) {
+        out.push({ id: i.id, listId: list.id, title: i.title, done: false });
       }
-      for (const d of (list.done ?? []).filter(mine)) {
-        out.push({
-          id: d.id,
-          listId: list.id,
-          title: d.title,
-          done: true,
-          ...(p === 'kids' && (d.by ?? d.for) ? { doer: d.by ?? d.for } : {}),
-        });
+      for (const d of (list.done ?? []).filter((d) => (grownUp(d.for) ?? grownUp(d.by)) === p)) {
+        out.push({ id: d.id, listId: list.id, title: d.title, done: true });
       }
     }
     // Still to do first, then what's done; each in list order.
@@ -114,7 +106,7 @@ export function familyDay(
   }).filter((l) => l.person !== 'kids' || firstNames(names.kids, 'kids').length > 0 || l.events.length > 0 || l.todos.length > 0);
 
   const open = lists
-    .map((l) => ({ listId: l.id, name: l.name, count: l.items.filter((i) => !i.for && !i.kids).length }))
+    .map((l) => ({ listId: l.id, name: l.name, count: l.items.filter((i) => !grownUp(i.for)).length }))
     .filter((o) => o.count > 0);
 
   return { lanes, everyone: byPerson.get(null) ?? [], meals: mealsOn(events, key, timeZone, now), open };
