@@ -44,7 +44,7 @@ request carrying Cloudflare's headers, and a tunnel must point only at the phone
 | `server/src/display-stream.ts` | Server-sent events to the display (this device only): remote keys, screen changes, refreshes, toasts, a photo to show. |
 | `phone/` | The phone app itself: an installable web app (`vite.phone.config.ts` builds it into `dist/phone`), framework-free like the display, with a service worker (`phone/src/sw.ts`) for offline start and notifications. |
 | `server/src/system.ts` | CPU, memory, temperature and Pi power flags, read from `/proc` and `/sys`. |
-| `server/src/watchdog.ts` | The watchdog's decision logic (pure, tested). `cli/watchdog.ts` runs it. |
+| `server/src/watchdog.ts`, `network-watch.ts` | The watchdog's decision logic: server and browser, and the Wi-Fi (pure, tested). `cli/watchdog.ts` runs it. |
 | `web/src/main.ts` | Polling, the minute clock, heartbeat and self-healing on the page. |
 | `web/src/glass.ts` | The five screens, the glass panes, the stats pill and the TV remote (select, open, the screen carousel). |
 | `web/src/detail.ts` | The full-screen cards the remote opens: weather, an event, a day, a list, the device. |
@@ -120,7 +120,9 @@ Recovery is layered: each layer handles a failure the one below it can't see.
    - a render error is caught, so it can't stop the polling or the clock;
    - 20 errors in 10 minutes, a JS heap over 250 MB, or 3:30 AM → the page reloads. It only reloads while the server
      answers, so it never trades a working screen for a "can't connect" page.
-6. **Whole system frozen** → the hardware watchdog reboots the Pi.
+6. **Wi-Fi connected but no internet** → the watchdog asks a small Google (then Mozilla) connectivity page every
+   minute; after 3 failures it joins the Wi-Fi again, further and further apart. Not when a network cable is in use.
+7. **Whole system frozen** → the hardware watchdog reboots the Pi.
 
 The watchdog's decision is a pure function (`decide(health, state, now)`) and is fully unit-tested. You can watch it
 think on any machine with `npm run watchdog -- --dry-run`.

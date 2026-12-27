@@ -88,7 +88,7 @@ You can also edit `~/ourglass/.env` directly ([docs/configuration.md](configurat
 |---|---|
 | `ourglass` | The server: Node, with a heap cap of 256 MB and a hard memory limit of 600 MB, running at lower priority than the browser. |
 | `ourglass-kiosk` | Chromium in kiosk mode, with a memory ceiling of 55% of the Pi's RAM. It waits until the server answers, so it never shows a "can't connect" page. |
-| `ourglass-watchdog` | Restarts the server or the browser when they are running but no longer working. |
+| `ourglass-watchdog` | Restarts the server or the browser when they are running but no longer working, and joins the Wi-Fi again when nothing gets through it. |
 
 With `--system` (the installer's default), it also:
 - turns on the Pi's **hardware watchdog**, which reboots the Pi within about 15 s if the whole system freezes;
@@ -108,6 +108,7 @@ without the parts of the desktop nobody sees behind it:
 | File portals (`xdg-desktop-portal*`) | ~30 MB | File pickers, screen sharing, opening links in other apps |
 | USB, phone and camera monitors (`gvfs`) | ~10 MB | USB sticks and phones showing up on the desktop |
 | Chromium's accessibility tree, extensions and background services | see below | Screen readers, browser extensions |
+| Xwayland (X11 apps), by starting Chromium without `DISPLAY` | ~90 MB | X11-only programs on the display |
 
 Chromium is started directly (`/usr/lib/chromium/chromium`), not through Raspberry Pi OS's `chromium` wrapper, which
 adds `--force-renderer-accessibility` and loads extensions; the flags that matter on a Pi (GLES graphics, GPU
@@ -158,6 +159,7 @@ sudo raspi-config nonint do_boot_behaviour B4 && sudo raspi-config nonint do_bla
 | Server hangs (still running, not answering) | The watchdog restarts it after 3 missed checks (about a minute). |
 | Page freezes, tab crashes or shows an error page | The page stops sending its 30 s heartbeat, and the watchdog restarts the browser after about 90 s. |
 | JavaScript errors pile up, memory grows | The page reloads itself, but only while the server is answering. It also reloads every night at 3:30. |
+| Wi-Fi says connected, but nothing gets through | The watchdog joins the Wi-Fi again after about 3 minutes, then after 5, 10, 20 and every 30 more. The display carries on from its caches. Wi-Fi power saving, a common cause, is off (`deploy/ourglass-wifi.conf`). |
 | Whole system freezes | The hardware watchdog reboots the Pi. |
 | No network | Cached calendar, weather and photos keep showing, with an "Offline" badge. |
 | Power cut mid-write | All cache and photo writes are atomic (temporary file, then rename). |

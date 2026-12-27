@@ -4,6 +4,17 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 
 ## [Unreleased]
 
+## [0.5.2] – 2026-12-27
+
+### Added
+- **Wi-Fi recovery:** when the Pi's Wi-Fi says it's connected but nothing gets through, the watchdog joins it again
+  after about 3 minutes, instead of staying offline until someone restarts the router. It checks a small Google (then
+  Mozilla) connectivity page once a minute.
+
+### Changed
+- Wi-Fi power saving is off on the Pi, a common cause of such outages.
+- About 90 MB less memory in use on the Pi: Chromium starts without an X display, so Xwayland never runs.
+
 ## [0.5.1] – 2026-12-17
 
 ### Fixed

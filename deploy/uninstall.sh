@@ -21,4 +21,9 @@ if [ -f /etc/udev/rules.d/70-ourglass-controllers.rules ]; then
   { sudo rm -f /etc/udev/rules.d/70-ourglass-controllers.rules && sudo udevadm control --reload; } ||
     echo "! Could not remove /etc/udev/rules.d/70-ourglass-controllers.rules" >&2
 fi
+# Wi-Fi power saving goes back to the system's default (from the next connection).
+if [ -f /etc/NetworkManager/conf.d/70-ourglass-wifi.conf ]; then
+  { sudo rm -f /etc/NetworkManager/conf.d/70-ourglass-wifi.conf && sudo nmcli general reload conf; } ||
+    echo "! Could not remove /etc/NetworkManager/conf.d/70-ourglass-wifi.conf" >&2
+fi
 echo "✓ Ourglass services removed (the mouse pointer is back after the next restart)."

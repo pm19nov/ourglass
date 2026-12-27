@@ -174,6 +174,10 @@ describe('deploy/kiosk.sh', () => {
     expect(kiosk).toMatch(/export GOOGLE_API_KEY=no GOOGLE_DEFAULT_CLIENT_ID=no GOOGLE_DEFAULT_CLIENT_SECRET=no/);
   });
 
+  it('starts Chromium without an X display, so nothing wakes Xwayland', () => {
+    expect(kiosk.slice(0, kiosk.indexOf('exec "$BROWSER"'))).toMatch(/^unset DISPLAY$/m);
+  });
+
   it('is valid shell, like the other deploy scripts', () => {
     for (const script of ['deploy/kiosk.sh', 'deploy/install.sh', 'deploy/uninstall.sh', 'deploy/lean-session.sh']) {
       expect(spawnSync('bash', ['-n', script]).status, script).toBe(0);
