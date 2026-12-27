@@ -77,6 +77,21 @@ if command -v udevadm >/dev/null && ! cmp -s deploy/ourglass-controllers.rules "
   fi
 fi
 
+# Wi-Fi power saving off (deploy/ourglass-wifi.conf). The file covers every later connection; `iw` turns it off right
+# now, without dropping the Wi-Fi in the middle of a deploy.
+WIFI_CONF=/etc/NetworkManager/conf.d/70-ourglass-wifi.conf
+if command -v nmcli >/dev/null && ! cmp -s deploy/ourglass-wifi.conf "$WIFI_CONF"; then
+  if sudo -n install -D -m 644 deploy/ourglass-wifi.conf "$WIFI_CONF" && sudo -n nmcli general reload conf; then
+    for dev in /sys/class/net/*/wireless; do
+      [ -d "$dev" ] || continue
+      sudo -n iw dev "$(basename "$(dirname "$dev")")" set power_save off || true # else from the next connection on
+    done
+    echo "✓ Wi-Fi: power saving off"
+  else
+    echo "! Could not turn off Wi-Fi power saving (needs sudo); the display may lose the internet at times" >&2
+  fi
+fi
+
 # Games mode (GAMES=on in .env, docs/games.md): RetroArch and one emulator core per console. The list of cores comes
 # from the code (shared/games.ts), so a console added there is installed here. Only what is missing is installed;
 # --no-install-recommends keeps it to what the games need (about 0.5 GB on disk, nothing in memory until a game runs).
