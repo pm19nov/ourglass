@@ -96,6 +96,7 @@ export class WhisperSpotter implements NameSpotter {
   }
 
   stop(): void {
+    this.fail(new Error('The name spotter was stopped.'));
     this.child.kill('SIGKILL');
   }
 

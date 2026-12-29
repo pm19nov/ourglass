@@ -774,7 +774,7 @@ process.stdin.on('data', (d) => {
     await expect(spotter.score([Int16Array.of(-300)])).rejects.toThrow('one thing');
     expect(await first).toBe(-1);
     spotter.stop();
-    await expect(spotter.score([Int16Array.of(1)])).rejects.toThrow();
+    await expect(spotter.score([Int16Array.of(1)])).rejects.toThrow('was stopped');
     await clean();
   });
 
