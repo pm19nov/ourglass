@@ -114,6 +114,7 @@ describe('API', () => {
       },
       temperatureUnit: 'F',
       clock: '12h',
+      voice: false,
       weekStart: 0,
       systemStats: 'on',
       worldClocks: [],

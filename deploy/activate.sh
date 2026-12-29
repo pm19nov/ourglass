@@ -72,6 +72,16 @@ fi
 (cd "$REL" && "$NODE" --input-type=module -e "await import('sharp'); await import('fastify')") ||
   fail "The new version's dependencies don't load on this Pi; nothing was changed."
 
+# Jarvis's network runtime, packed with the release (scripts/pack-release.mjs). Missing or broken, he would be deaf.
+if [ "$(uname -sm)" = "Linux aarch64" ]; then
+  (cd "$REL/dist/node" && "$NODE" --input-type=module -e "await import('onnxruntime-node')") ||
+    fail "The new version's speech runtime doesn't load on this Pi; nothing was changed."
+  # Without arguments it only says so (exit code 2): enough to know that it runs here.
+  code=0
+  "$REL/native/name-spotter/bin/linux-arm64/name-spotter" || code=$?
+  [ "$code" = 2 ] || fail "The new version's name spotter doesn't run on this Pi ($code); nothing was changed."
+fi
+
 # --- 2. Switch ------------------------------------------------------------------------------------------------------
 NEED_DISPLAY=""
 "$NODE" "$REL/$APP_JS/cli/rollout.js" display-alive && NEED_DISPLAY="--display"

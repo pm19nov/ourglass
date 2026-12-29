@@ -162,6 +162,8 @@ export interface DisplayConfig {
   games: boolean;
   /** The phone app is on (PHONE_APP=on): ⚙ on the device card shows "Add a phone" instead of the setup page. */
   phoneApp?: boolean;
+  /** Jarvis is on (VOICE=on): the device card shows the microphone and its switch. */
+  voice?: boolean;
   /** Changes on every server start; the display reloads itself when it changes (new code or settings). */
   serverVersion: string;
 }

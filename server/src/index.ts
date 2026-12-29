@@ -6,7 +6,7 @@ import { Assistant } from './assistant.js';
 import { CachedSource } from './cache.js';
 import { CalDavClient } from './calendar/caldav.js';
 import { fetchFeedEvents } from './calendar/feeds.js';
-import { calendarEventsSchema, fetchHouseholdEvents, mergeEvents } from './calendar/household.js';
+import { calendarEventsSchema, calendarWindow, fetchHouseholdEvents, mergeEvents, yearWindow } from './calendar/household.js';
 import { EventWriter } from './calendar/write.js';
 import { sampleEvents } from '../../shared/sample.js';
 import { type Config, loadConfig } from './config.js';
@@ -27,13 +27,14 @@ import { DEFAULT_SETUP_PORT, lanAddress, SetupManager } from './setup/setup.js';
 import { SystemMonitor } from './system.js';
 import { CecController, readHdmiConnected } from './tv/cec.js';
 import { TvManager } from './tv/tv.js';
-import { announcements, fetchTodoLists, todoListsSchema } from './todoist.js';
+import { addTask, announcements, closeTask, deleteTask, fetchTodoLists, reopenTask, todoListsSchema } from './todoist.js';
 import { TickLog } from './ticks.js';
 import { FaceStore } from './faces.js';
 import { JoystickActivity } from './games/activity.js';
 import { GameLauncher } from './games/launcher.js';
 import { GameLibrary } from './games/library.js';
 import { controllerConnected, DEBIAN_RETROARCH, detectHdmiAudioDevice } from './games/retroarch.js';
+import { startVoice } from './voice/index.js';
 import { fetchWeather, weatherSchema } from './weather.js';
 
 loadEnv();
@@ -91,17 +92,20 @@ for (const event of ['uncaughtException', 'unhandledRejection'] as const) {
 }
 const MINUTE = 60_000;
 
-function calendarSources(): CachedSource<CalendarEvent[]>[] {
+/** The display's calendars; with `year`, the same ones 18 months ahead, for Jarvis to look things up in. */
+function calendarSources(year = false): CachedSource<CalendarEvent[]>[] {
   const { accounts, serverUrl, hidden, family, kids, meals, feeds } = config.calendar;
   const log = (msg: string, err: unknown) => app.log.warn({ err }, msg);
+  const range = () => (year ? yearWindow : calendarWindow)(new Date(), config.timezone);
+  const [prefix, slow] = year ? ['year-', 36] : ['', 1];
   const feedSources = feeds.map(
     (feed) =>
       new CachedSource<CalendarEvent[]>({
-        name: `calendar link: ${feed.name}`,
-        file: path.join(config.dataDir, 'cache', `feed-${feed.key}.json`),
-        ttlMs: 15 * MINUTE,
+        name: `calendar link${year ? ' (year ahead)' : ''}: ${feed.name}`,
+        file: path.join(config.dataDir, 'cache', `${prefix}feed-${feed.key}.json`),
+        ttlMs: 15 * slow * MINUTE,
         retryAfterMs: 5 * MINUTE,
-        fetch: () => fetchFeedEvents(feed, new Date(), config.timezone, fetch, log),
+        fetch: () => fetchFeedEvents(feed, new Date(), config.timezone, fetch, log, range()),
         parse: (raw) => calendarEventsSchema.parse(raw),
         onError: log,
       }),
@@ -124,11 +128,11 @@ function calendarSources(): CachedSource<CalendarEvent[]>[] {
   const clients = accounts.map((a) => ({ person: a.person, client: new CalDavClient(a.username, a.password, serverUrl) }));
   return [
     new CachedSource<CalendarEvent[]>({
-      name: 'calendar: iCloud',
-      file: path.join(config.dataDir, 'cache', 'calendar.json'),
-      ttlMs: 5 * MINUTE,
+      name: `calendar: iCloud${year ? ' (year ahead)' : ''}`,
+      file: path.join(config.dataDir, 'cache', `${prefix}calendar.json`),
+      ttlMs: 5 * slow * MINUTE,
       retryAfterMs: 2 * MINUTE,
-      fetch: () => fetchHouseholdEvents(clients, { hidden, family, kids, meals }, new Date(), config.timezone, log),
+      fetch: () => fetchHouseholdEvents(clients, { hidden, family, kids, meals }, new Date(), config.timezone, log, range()),
       parse: (raw) => calendarEventsSchema.parse(raw),
       onError: log,
     }),
@@ -289,6 +293,38 @@ async function phoneStores() {
 const faces = new FaceStore(path.join(config.dataDir, 'faces'));
 await faces.load();
 
+// Adding events to iCloud, from a phone or by voice.
+const eventWriter = config.calendar.accounts.length
+  ? new EventWriter({
+      accounts: config.calendar.accounts.map((a) => ({
+        person: a.person,
+        client: new CalDavClient(a.username, a.password, config.calendar.serverUrl),
+      })),
+      skip: [...config.calendar.hidden, ...config.calendar.meals],
+      timezone: () => config.timezone,
+    })
+  : null;
+
+// Jarvis, the voice assistant (VOICE=on). Like the phone app, a problem here never takes the TV down with it.
+const yearAhead = config.voice ? calendarSources(true) : [];
+const voice = config.voice
+  ? await startVoice({
+      config,
+      settings: config.voice,
+      names,
+      stream,
+      sources,
+      yearAhead,
+      events: eventWriter,
+      todoist: { addTask, closeTask, reopenTask, deleteTask },
+      busy: () => games?.launcher.busy() ?? false,
+      log: (m) => app.log.info(m),
+    }).catch((err: unknown) => {
+      console.error(`voice off: ${(err as Error).message}`);
+      return undefined;
+    })
+  : undefined;
+
 const app = await buildApp({
   config,
   faces,
@@ -300,6 +336,7 @@ const app = await buildApp({
   stream,
   ...(games ? { games } : {}),
   ...(phone ? { phone } : {}),
+  ...(voice ? { voice: voice.controls } : {}),
 });
 
 // TV on/off over HDMI-CEC: wakes the TV after a reboot (during the "on" hours) and follows the schedule.
@@ -352,15 +389,6 @@ const reminders =
 const phoneApp = phone ? await startPhoneApp(phone) : null;
 
 async function startPhoneApp(stores: NonNullable<typeof phone>) {
-  const { accounts, serverUrl, hidden, meals } = config.calendar;
-  const events =
-    accounts.length > 0
-      ? new EventWriter({
-          accounts: accounts.map((a) => ({ person: a.person, client: new CalDavClient(a.username, a.password, serverUrl) })),
-          skip: [...hidden, ...meals],
-          timezone: () => config.timezone,
-        })
-      : null;
   const settings = new SettingsStore({
     envFile: ENV_FILE,
     config,
@@ -382,7 +410,7 @@ async function startPhoneApp(stores: NonNullable<typeof phone>) {
     sources,
     settings,
     uploads: stores.uploads,
-    events,
+    events: eventWriter,
     assistant: config.phone.assistant.apiKey ? new Assistant(config.phone.assistant.apiKey, config.phone.assistant.model) : null,
     push,
     ticks,
@@ -415,6 +443,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     system.stop();
     tv?.stop();
     games?.launcher.close(); // a game keeps running; the next server picks it up
+    voice?.close();
     void setup.stop();
     reminders?.stop();
     stream.close();
@@ -429,13 +458,14 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 }
 
 await app.listen({ port: config.port, host: config.host });
+voice?.listen();
 // A game still on the TV from before a restart (a deploy, a crash) is watched again.
 if (games) void games.launcher.recover();
 
 // Keep caches warm so the display (and the health page) never wait on a cold fetch.
 // get() only refetches when data is past its TTL; failures are already logged and cached.
 const warm = () => {
-  for (const source of [sources.weather, ...sources.events, sources.photos, ...(sources.lists ? [sources.lists] : [])]) {
+  for (const source of [sources.weather, ...sources.events, sources.photos, ...yearAhead, ...(sources.lists ? [sources.lists] : [])]) {
     source.get().catch(() => {});
   }
 };

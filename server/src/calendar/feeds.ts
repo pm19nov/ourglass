@@ -131,8 +131,8 @@ export async function fetchFeedEvents(
   timezone: string,
   fetchImpl: typeof fetch = fetch,
   onError?: (message: string, err: unknown) => void,
+  { start, end } = calendarWindow(now, timezone),
 ): Promise<CalendarEvent[]> {
-  const { start, end } = calendarWindow(now, timezone);
   const text = await downloadFeed(feed.url, fetchImpl);
   const events = expandCalendarData([text], {
     person: feed.person,

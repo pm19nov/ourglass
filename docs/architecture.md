@@ -41,6 +41,7 @@ request carrying Cloudflare's headers, and a tunnel must point only at the phone
 | `server/src/faces.ts`, `web/src/faces.ts` | Each person's face: cropped on the device from a phone's photo, served at `/faces/`, drawn in a ring of their colour. `shared/accent.ts` turns the photo on screen into the headings' accent colour. |
 | `server/src/phone/` | The phone app's listener (`app.ts`: every route, roles, CSRF, rate limits), paired phones and pairing codes (`devices.ts`), Cloudflare Access token checks (`access.ts`), photos from phones (`uploads.ts`), Web Push and event reminders (`push.ts`), the TV's pairing card (`pairing-routes.ts`). Roles and limits shared with the app are in `shared/phone.ts`. |
 | `server/src/calendar/write.ts`, `server/src/assistant.ts`, `server/src/settings-store.ts` | Adding events to iCloud (and Undo); a typed sentence turned into an event or list items (Claude API, structured output); settings saved from a phone, applied live or with a restart. |
+| `server/src/voice/`, `shared/voice.ts`, `web/src/jarvis.ts` | Jarvis ([voice.md](voice.md)): the listening process (`ear-process.ts`: microphone, its name, end of speech; `native/name-spotter/` is the Whisper program it asks), the Groq client, what the model is told and the checks on its answer (`brain.ts`), the conversation (`jarvis.ts`), writing and undo (`perform.ts`); the orb and cards. |
 | `server/src/display-stream.ts` | Server-sent events to the display (this device only): remote keys, screen changes, refreshes, toasts, a photo to show. |
 | `phone/` | The phone app itself: an installable web app (`vite.phone.config.ts` builds it into `dist/phone`), framework-free like the display, with a service worker (`phone/src/sw.ts`) for offline start and notifications. |
 | `server/src/system.ts` | CPU, memory, temperature and Pi power flags, read from `/proc` and `/sys`. |
@@ -98,7 +99,8 @@ All endpoints are `GET`, return JSON and send `Cache-Control: no-store`, except 
 | `/api/health` | Every source's `fetchedAt`, `stale` and `lastError`; the display's last heartbeat; the device stats; server memory and uptime. |
 | `POST /api/heartbeat` | Sent by the display every 30 s, but only while renders are succeeding. Body: `{view, heapMb, uptimeSeconds}`, at most 1 KB. |
 
-| `/api/display/stream` | Server-sent events for the display, only from this device: `key`, `view`, `refresh`, `config`, `photo`, `toast`. |
+| `/api/display/stream` | Server-sent events for the display, only from this device: `key`, `view`, `refresh`, `config`, `photo`, `toast`, `jarvis`, `voice-level`. |
+| `/api/voice` | Jarvis only, only from this device: what it is doing, the microphone, requests today. `POST …/yes`, `…/back`, `…/mute`, and `…/say` (type a request, for testing). |
 | `/api/phone-pairing`, `/api/phone-pairing/qr.svg` | With the phone app on: the TV's pairing card. `POST …/start` and `…/stop`, only from this device. |
 
 `Sourced<T>` is `{ data: T, fetchedAt: ISO, stale: boolean, source: string }`. The types are in `shared/types.ts`.
@@ -121,7 +123,9 @@ Recovery is layered: each layer handles a failure the one below it can't see.
    - 20 errors in 10 minutes, a JS heap over 250 MB, or 3:30 AM → the page reloads. It only reloads while the server
      answers, so it never trades a working screen for a "can't connect" page.
 6. **Wi-Fi connected but no internet** → the watchdog asks a small Google (then Mozilla) connectivity page every
-   minute; after 3 failures it joins the Wi-Fi again, further and further apart. Not when a network cable is in use.
+   minute; after 3 failures it joins the Wi-Fi again, further and further apart. When the router itself is out of reach,
+   it goes further: restart the Wi-Fi driver, and after 20 minutes the Pi (once a day at most, never during a game).
+   Outages are kept in `data/network.log`, without names or addresses. Not when a network cable is in use.
 7. **Whole system frozen** → the hardware watchdog reboots the Pi.
 
 The watchdog's decision is a pure function (`decide(health, state, now)`) and is fully unit-tested. You can watch it

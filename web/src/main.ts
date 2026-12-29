@@ -37,6 +37,8 @@ import { watchGamepads } from './gamepad.js';
 import { createGames } from './games.js';
 import { face } from './faces.js';
 import { createDisplay } from './glass.js';
+import { createJarvis } from './jarvis.js';
+import type { JarvisState, VoiceStatus } from '../../shared/voice.js';
 
 export interface Ctx {
   now: Date;
@@ -83,9 +85,16 @@ function now(tz: string): Date {
 const stage = document.getElementById('stage')!;
 // The ⚙ on the device card opens the phone-setup QR code (no server in the live demo).
 const display = createDisplay({
+  onMic: DEMO ? null : () => void toggleMic(),
   onSettings: DEMO ? null : () => (config?.phoneApp ? void pairingRequest('start') : void setupRequest('start')),
 });
-stage.replaceChildren(display.element);
+// Jarvis (VOICE=on) sits above everything and takes the remote while it is on screen.
+const jarvis = createJarvis((action) => {
+  void fetch(`/api/voice/${action}`, { method: 'POST', signal: AbortSignal.timeout(8_000), cache: 'no-store' }).catch((err: unknown) =>
+    console.warn('[voice]', err),
+  );
+});
+stage.replaceChildren(display.element, jarvis.element);
 
 /**
  * Draws everything from the latest data. Never throws: a bug in one render must not stop the polling loops or
@@ -279,6 +288,31 @@ const games = createGames({
 });
 
 let statsStarted = false;
+let voiceStarted = false;
+let voiceStatus: VoiceStatus | null = null;
+function showVoice(status: VoiceStatus): void {
+  voiceStatus = status;
+  display.voice(status);
+}
+
+/** The microphone switch on the device card. */
+async function toggleMic(): Promise<void> {
+  if (!voiceStatus) return;
+  try {
+    const res = await fetch('/api/voice/mute', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ muted: !voiceStatus.muted }),
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!res.ok) throw new Error(`mute responded ${res.status}`);
+    showVoice((await res.json()) as VoiceStatus);
+  } catch (err) {
+    console.warn('[voice]', err);
+    showRemoteHint('Couldn’t switch the microphone. Try again in a moment.', 6_000);
+  }
+}
+
 poll<DisplayConfig>('config', '/api/config', MINUTE, (c) => {
   // A restarted server may bring new code or settings: reload to pick them up.
   // Until the reload happens (it waits for the server to answer), keep the old version so the next poll retries.
@@ -290,6 +324,10 @@ poll<DisplayConfig>('config', '/api/config', MINUTE, (c) => {
   setClockFormat(c.clock);
   config = c;
   games.enable(c.games === true && !DEMO);
+  if (c.voice && !voiceStarted && !DEMO) {
+    voiceStarted = true;
+    poll<VoiceStatus>('voice', '/api/voice', 30_000, showVoice, { timeoutMs: 5_000, redraw: false });
+  }
   if (c.systemStats !== 'off' && !statsStarted) {
     statsStarted = true;
     // Device stats (CPU, memory, temperature) update in place without a full render: a render replays the
@@ -511,6 +549,8 @@ function connectStream(): void {
   on<{ text: string; person?: Person }>('toast', ({ text, person }) =>
     showRemoteHint(String(text).slice(0, 120), 5_000, person && PEOPLE.includes(person) ? person : undefined),
   );
+  on<JarvisState>('jarvis', (state) => jarvis.show(state, config?.people ?? null));
+  on<{ level: number }>('voice-level', ({ level }) => jarvis.level(level));
   on<{ id: string }>('photo', ({ id }) => {
     // "Show on the TV now": the photo screen, with this photo, so the whole family sees it.
     const reveal = () => {

@@ -58,14 +58,21 @@ export function calendarWindow(now: Date, timezone: string): { start: Date; end:
   return { start: startOfDay(from, timezone), end: startOfDay(to, timezone) };
 }
 
+/** For looking things up (Jarvis): yesterday through 18 months ahead, so every yearly thing is in it at least once. */
+export const YEAR_WINDOW_DAYS = 548;
+export function yearWindow(now: Date, timezone: string): { start: Date; end: Date } {
+  const today = dateKey(now, timezone);
+  return { start: startOfDay(addDays(today, -1), timezone), end: startOfDay(addDays(today, YEAR_WINDOW_DAYS), timezone) };
+}
+
 export async function fetchHouseholdEvents(
   accounts: readonly CalendarAccount[],
   rules: CalendarRules,
   now: Date,
   timezone: string,
   onError?: (message: string, err: unknown) => void,
+  { start, end } = calendarWindow(now, timezone),
 ): Promise<CalendarEvent[]> {
-  const { start, end } = calendarWindow(now, timezone);
   const lists: CalendarEvent[][] = [];
 
   // Any account failing fails the whole refresh, so the display keeps the last complete

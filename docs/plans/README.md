@@ -18,5 +18,6 @@ changes.
 | 06 | Home sensors: power and inverter, water tank, motion wake | Idea |
 | 07 | The morning briefing and "snap a circular" (Claude API) | Idea |
 | 08 | [Faces, who, and the Family screen](08-family-faces-and-who.md): who added, owns and did each item; a lane per person | Built (0.5.0) |
+| 09 | [Jarvis, the voice assistant](../voice.md): talk to the TV | Built (0.6.0) |
 
 Games mode stays as shipped, but no more work goes into it (December 2026: it played poorly on the Pi).
