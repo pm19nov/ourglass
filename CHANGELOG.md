@@ -4,6 +4,21 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 
 ## [Unreleased]
 
+## [0.6.0] – 2026-12-29
+
+### Added
+- **Jarvis, a voice assistant on the TV** (`VOICE=on`, off by default): say "Jarvis, add milk and eggs, and swim
+  class every Tuesday at five". It shows what it understood; say "yes" or press OK, and Back undoes it. It also ticks
+  items off, answers questions about the calendar, lists and weather, and switches screens. Its name is recognised
+  on the Pi, by a small Whisper that copes with accents and a big room; a request goes to Groq (free plan). The microphone has an off switch on the device card. See
+  [docs/voice.md](docs/voice.md).
+
+### Changed
+- **Wi-Fi recovery goes further:** when the Pi can't reach the router and joining again doesn't help, the watchdog
+  restarts the Wi-Fi driver, and as a last resort the Pi (after 20 minutes, once a day at most). Outages are kept in
+  `data/network.log`, which survives a restart.
+- `npm run deploy` survives a dropped connection: the switch runs on its own on the Pi, and the deploy picks it up again.
+
 ## [0.5.2] – 2026-12-27
 
 ### Added

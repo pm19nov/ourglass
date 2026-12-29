@@ -62,6 +62,11 @@ const list = z
       .filter(Boolean),
   );
 
+const modelId = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._/-]{1,80}$/, 'Must be a Groq model id, e.g. openai/gpt-oss-120b');
+
 const schema = z
   .object({
     PORT: z.coerce.number().int().min(1).max(65535).default(8787),
@@ -203,6 +208,24 @@ const schema = z
       .trim()
       .regex(/^claude-[a-z0-9-]{1,60}$/, 'Must be a Claude model id, e.g. claude-opus-5-5')
       .default('claude-opus-5-5'),
+    VOICE: choice<'on' | 'off'>('VOICE', { on: 'on', off: 'off' }, 'off'),
+    GROQ_API_KEY: optionalText.pipe(
+      z
+        .string()
+        .regex(/^[A-Za-z0-9_-]{20,200}$/, 'Must be a Groq API key from console.groq.com/keys')
+        .optional(),
+    ),
+    // An ALSA device name, e.g. plughw:CARD=USB,DEV=0; empty = the first USB microphone.
+    VOICE_MIC: optionalText.pipe(
+      z
+        .string()
+        .regex(/^[A-Za-z0-9_:=,.-]{1,80}$/, 'Must be an ALSA device name, e.g. plughw:CARD=USB,DEV=0')
+        .optional(),
+    ),
+    VOICE_SENSITIVITY: z.coerce.number().min(1).max(14).default(9),
+    VOICE_DAILY_LIMIT: z.coerce.number().int().min(1).max(5000).default(90),
+    VOICE_MODEL: modelId.default('openai/gpt-oss-120b'),
+    VOICE_SPEECH_MODEL: modelId.default('whisper-large-v3-turbo'),
     CALDAV_URL: z.string().url().default('https://caldav.icloud.com/'),
     PHOTO_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(3600).default(30),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
@@ -221,6 +244,9 @@ const schema = z
         path: ['PHONE_URL'],
         message: 'Phones need a way in: set PHONE_URL (your tunnel address) or PHONE_HOST=0.0.0.0 (home Wi-Fi only)',
       });
+    }
+    if (e.VOICE === 'on' && !e.GROQ_API_KEY) {
+      ctx.addIssue({ code: 'custom', path: ['GROQ_API_KEY'], message: 'VOICE=on needs a (free) Groq key from console.groq.com/keys' });
     }
     if (e.PHONE_APP === 'on' && e.PHONE_PORT === e.PORT) {
       ctx.addIssue({ code: 'custom', path: ['PHONE_PORT'], message: 'Must differ from PORT: the phone app has its own listener' });
@@ -326,6 +352,21 @@ export interface Config {
     /** Paired phones, uploads, notification keys. */
     dir: string;
   };
+  /** Jarvis, the voice assistant (VOICE=on). Null = off. */
+  voice: {
+    /** Groq API key (secret). */
+    apiKey: string;
+    model: string;
+    speechModel: string;
+    /** VOICE_MIC; null = find a USB microphone. */
+    mic: string | null;
+    /** How easily something is taken for the name, 1–14. */
+    /** 0.5–9: how unsure it may be that it heard the name. */
+    sensitivity: number;
+    /** Most requests sent in a day. */
+    dailyLimit: number;
+    dir: string;
+  } | null;
   logLevel: string;
 }
 
@@ -408,6 +449,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       assistant: { apiKey: e.ANTHROPIC_API_KEY ?? null, model: e.ASSISTANT_MODEL },
       dir: path.resolve(e.DATA_DIR, 'phone'),
     },
+    voice:
+      e.VOICE === 'on' && e.GROQ_API_KEY
+        ? {
+            apiKey: e.GROQ_API_KEY,
+            model: e.VOICE_MODEL,
+            speechModel: e.VOICE_SPEECH_MODEL,
+            mic: e.VOICE_MIC ?? null,
+            sensitivity: e.VOICE_SENSITIVITY,
+            dailyLimit: e.VOICE_DAILY_LIMIT,
+            dir: path.resolve(e.DATA_DIR, 'voice'),
+          }
+        : null,
     logLevel: e.LOG_LEVEL,
   };
 }

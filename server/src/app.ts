@@ -20,6 +20,7 @@ import { currentRelease } from './release.js';
 import { registerSetupRoutes } from './setup/routes.js';
 import type { SetupManager } from './setup/setup.js';
 import type { SystemMonitor } from './system.js';
+import { registerVoiceRoutes, type VoiceControls } from './voice/routes.js';
 
 export interface Sources {
   weather: CachedSource<Weather>;
@@ -47,6 +48,8 @@ export interface AppOptions {
   phone?: { uploads: UploadStore; pairing: PairingCodes; baseUrl: () => string };
   /** Each person's face, set from a phone. */
   faces?: FaceStore;
+  /** Jarvis, the voice assistant (VOICE=on). */
+  voice?: VoiceControls;
   logger?: boolean | { level: string };
 }
 
@@ -88,6 +91,7 @@ export async function buildApp({
   stream,
   phone,
   faces,
+  voice,
   logger = false,
 }: AppOptions): Promise<FastifyInstance> {
   // Routine polling (the display asks every few seconds) isn't logged: on a Pi that would be ~30k journal lines a
@@ -132,6 +136,7 @@ export async function buildApp({
     night: config.night,
     games: games !== undefined,
     phoneApp: phone !== undefined,
+    voice: voice !== undefined,
     serverVersion: String(startedAt),
   }));
 
@@ -219,6 +224,7 @@ export async function buildApp({
   if (setup) registerSetupRoutes(app, setup);
   if (games) registerGameRoutes(app, games.library, games.launcher);
   if (stream) stream.register(app);
+  if (voice) registerVoiceRoutes(app, voice);
   if (phone) registerPairingRoutes(app, phone.pairing, phone.baseUrl);
 
   // `ok` is about data (false while offline with nothing cached); the watchdog only needs this to answer,
@@ -240,6 +246,7 @@ export async function buildApp({
       tv: tv ? tv() : null,
       // While a game is on the TV the watchdog leaves the browser alone (a restart would put it over the game).
       game: games ? { playing: games.launcher.busy(), title: games.launcher.status().playing?.title ?? null } : null,
+      voice: voice ? voice.status() : null,
       sources: statuses,
     };
   });

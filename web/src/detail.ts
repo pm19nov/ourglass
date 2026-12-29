@@ -12,6 +12,7 @@ import { type FocusKey } from '../../shared/select.js';
 import { formatDeviceTemp, systemLevels } from '../../shared/system.js';
 import { zonedToInstant } from '../../shared/time.js';
 import type { Person, SystemStats, TemperatureUnit } from '../../shared/types.js';
+import type { VoiceStatus } from '../../shared/voice.js';
 import { compareZones } from '../../shared/worldClock.js';
 import { h } from './dom.js';
 import { face } from './faces.js';
@@ -24,6 +25,8 @@ export interface DetailExtras {
   unit: TemperatureUnit;
   /** What OK on the device card opens: the setup page, phone pairing (PHONE_APP=on), or nothing (the live demo). */
   settings: 'setup' | 'phone' | null;
+  /** Jarvis (VOICE=on); null = not set up. */
+  voice: VoiceStatus | null;
 }
 
 /** The card for a selected thing, or null when it's gone (an event that was removed): the card then closes. */
@@ -385,7 +388,13 @@ function duration(seconds: number): string {
   return d ? `${d} d ${hr} h` : hr ? `${hr} h ${m} min` : `${m} min`;
 }
 
-function systemCard({ stats: st, settings }: DetailExtras): Node[] {
+/** Jarvis's microphone in a word or two; a fault in full, since that is what someone opens this card for. */
+function micText(voice: VoiceStatus): string {
+  if (voice.muted) return 'Off';
+  return voice.mic === 'ok' ? 'Listening for “Jarvis”' : voice.mic === 'starting' ? 'Starting…' : voice.mic;
+}
+
+function systemCard({ stats: st, settings, voice }: DetailExtras): Node[] {
   const levels = st ? systemLevels(st) : null;
   const stat = (k: string, v: string, level = 'ok') =>
     h('div', { class: `d-stat lvl-${level}` }, h('span', { class: 'd-k' }, k), h('span', { class: 'd-stat-v' }, v));
@@ -410,6 +419,7 @@ function systemCard({ stats: st, settings }: DetailExtras): Node[] {
           stat('Running for', duration(st.uptimeSeconds)),
         )
       : null,
+    voice ? h('div', { class: 'd-stats' }, stat('Microphone', micText(voice), voice.muted || voice.mic === 'ok' ? 'ok' : 'warn')) : null,
     settings
       ? h(
           'div',

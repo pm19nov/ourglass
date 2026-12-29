@@ -227,6 +227,19 @@ default; setup, Cloudflare and iPhone steps are in [phone-app.md](phone-app.md).
 The phone app keeps its own state in `<DATA_DIR>/phone/` (paired phones as key hashes, the notification keys,
 which photos are hidden; all owner-only), and photos sent from phones in `<DATA_DIR>/photos/` as `u-….jpg`.
 
+## Jarvis, the voice assistant
+
+Say "Jarvis" to the TV. Off by default; how it works, privacy and tuning are in [voice.md](voice.md).
+
+| Setting | Default | |
+|---|---|---|
+| `VOICE` | `off` | `on` starts listening for "Jarvis". Needs `GROQ_API_KEY` and a USB microphone. |
+| `GROQ_API_KEY` | *(none)* | From [console.groq.com/keys](https://console.groq.com/keys); the free plan is enough and needs no card. **A secret.** |
+| `VOICE_MIC` | *(first USB microphone)* | An ALSA device, e.g. `plughw:CARD=USB,DEV=0` (`arecord -l` lists them). |
+| `VOICE_SENSITIVITY` | `9` | How easily it takes something for its name, 1–14. Higher if it misses you, lower if it wakes by itself. |
+| `VOICE_DAILY_LIMIT` | `90` | Most recordings sent in a day; a spoken "yes" is one too. Groq's free plan allows 100. |
+| `VOICE_MODEL`, `VOICE_SPEECH_MODEL` | `openai/gpt-oss-120b`, `whisper-large-v3-turbo` | Groq models. The first must support strict structured output. |
+
 ## Games mode
 
 Retro games on the TV with an Xbox or PlayStation controller: the controller's Xbox / PS button opens the games shelf.

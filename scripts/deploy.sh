@@ -58,5 +58,29 @@ say "Copying to $HOST"
   [ \"\$(readlink $DIR_ON_PI/current)\" != \"releases/$ID\" ] || { echo '$ID is already running'; exit 1; }
   rm -rf \"\$D\" && mkdir -p \"\$D\"
   tar -xzf /tmp/ourglass-$ID.tar.gz -C \"\$D\" && rm -f /tmp/ourglass-$ID.tar.gz
-  \"\$D/deploy/activate.sh\" \"\$D\"" || fail "Deploy failed (see above): the Pi is still on its previous version."
+  rm -f \$HOME/.ourglass-deploy.*
+  # On its own, so a Wi-Fi drop here can't cut it off halfway: it finishes (or rolls back) either way.
+  D=\"\$D\" setsid nohup bash -c '\"\$D/deploy/activate.sh\" \"\$D\" >\$HOME/.ourglass-deploy.log 2>&1; echo \$? >\$HOME/.ourglass-deploy.exit' >/dev/null 2>&1 </dev/null &" ||
+  fail "Could not start the switch on the Pi (see above); it is still on its previous version."
+
+# Follow it, and pick it up again after a dropped connection.
+seen=0
+lost=0
+until [ "$lost" -ge 60 ]; do
+  sleep 2
+  if ! got="$("${SSH[@]}" "$HOST" "cat \$HOME/.ourglass-deploy.exit 2>/dev/null || echo running; tail -c +$((seen + 1)) \$HOME/.ourglass-deploy.log 2>/dev/null; echo x" 2>/dev/null)"; then
+    [ "$lost" -gt 0 ] || echo "  (lost the connection; the Pi carries on, trying again)"
+    lost=$((lost + 1))
+    continue
+  fi
+  lost=0
+  state="${got%%$'\n'*}"
+  text="${got#*$'\n'}"
+  text="${text%x}"
+  printf '%s' "$text"
+  seen=$((seen + $(printf '%s' "$text" | wc -c)))
+  [ "$state" = running ] || break
+done
+[ "$lost" -lt 60 ] || fail "Lost the Pi. It may be on either version: look at ~/.ourglass-deploy.log there when it is back."
+[ "$state" = 0 ] || fail "Deploy failed (see above): the Pi is still on its previous version."
 ok "$HOST runs $ID"

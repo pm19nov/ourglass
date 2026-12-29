@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { decideNetwork, initialNetworkState, rejoinCommand } from '../server/src/network-watch.js';
+import { decideNetwork, initialNetworkState, rejoinCommand, routerAddress, wifiDevice, withoutNames } from '../server/src/network-watch.js';
 
 const MIN = 60_000;
 
@@ -10,7 +10,7 @@ function run(checks: boolean[]) {
   const rejoins: number[] = [];
   const log: string[] = [];
   checks.forEach((online, minute) => {
-    const r = decideNetwork(online, state, minute * MIN);
+    const r = decideNetwork({ online, router: true, mayReboot: true }, state, minute * MIN);
     state = r.state;
     if (r.action === 'rejoin') rejoins.push(minute);
     if (r.reason) log.push(r.reason);
@@ -43,7 +43,59 @@ describe('network watch', () => {
   it('starts afresh once the internet is back, and says so', () => {
     const { rejoins, log } = run([...offline(8), true, ...offline(3)]);
     expect(rejoins).toEqual([2, 7, 11]);
-    expect(log).toContain('internet is back after 2 Wi-Fi rejoins');
+    expect(log).toContain('internet is back after 2 tries');
+  });
+});
+
+describe('when the router is out of reach', () => {
+  /** Online for a minute, then the router is gone too. */
+  function outage(minutes: number, { mayReboot = true, seen = true } = {}) {
+    let state = initialNetworkState();
+    const done: [number, string][] = [];
+    for (let minute = 0; minute <= minutes; minute++) {
+      const up = minute === 0;
+      const r = decideNetwork({ online: up, router: up && seen, mayReboot }, state, minute * MIN);
+      state = r.state;
+      if (r.action !== 'none') done.push([minute, r.action]);
+      if (r.action === 'reboot') break;
+    }
+    return done;
+  }
+
+  it('joins again, then restarts the driver, then the Pi', () => {
+    expect(outage(60)).toEqual([
+      [3, 'rejoin'],
+      [5, 'reload'],
+      [7, 'reload'],
+      [9, 'reload'],
+      [20, 'reboot'],
+    ]);
+  });
+
+  it('keeps trying, slowly, when the Pi may not be restarted', () => {
+    const steps = outage(120, { mayReboot: false });
+    expect(steps.every(([, a]) => a !== 'reboot')).toBe(true);
+    expect(steps.map(([m]) => m)).toEqual([3, 5, 7, 9, 39, 69, 99]);
+  });
+
+  it('never goes that far for a router that doesn’t answer pings, or while it does', () => {
+    expect(new Set(outage(120, { seen: false }).map(([, a]) => a))).toEqual(new Set(['rejoin']));
+  });
+});
+
+describe('reading the network', () => {
+  it('finds the Wi-Fi device and the router', () => {
+    expect(wifiDevice('p2p-dev-wlan0:wifi-p2p:disconnected:\nwlan0:wifi:connected:x\n')).toBe('wlan0');
+    expect(wifiDevice('eth0:ethernet:connected:x\nwlan0:wifi:connected:x\n')).toBeNull();
+    expect(wifiDevice('')).toBeNull();
+    expect(routerAddress('default via 192.0.2.1 dev wlan0 proto dhcp src 192.0.2.5 metric 600\n')).toBe('192.0.2.1');
+    expect(routerAddress('')).toBeNull();
+  });
+
+  it('keeps names and addresses out of the outage log', () => {
+    const text = withoutNames('Connected to aa:bb:cc:dd:ee:ff (on wlan0)\n\tSSID: Our Home\n\tsignal: -51 dBm\nfrom 192.0.2.7');
+    expect(text).toContain('signal: -51 dBm');
+    expect(text).not.toMatch(/Our Home|aa:bb|192\.0/);
   });
 });
 

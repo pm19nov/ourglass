@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.16)
+project(name-spotter CXX C)
+set(CMAKE_CXX_STANDARD 17)
+set(WHISPER_DIR "" CACHE PATH "whisper.cpp source")
+add_subdirectory(${WHISPER_DIR} whisper)
+add_executable(name-spotter main.cpp)
+target_link_libraries(name-spotter PRIVATE whisper)
+target_link_options(name-spotter PRIVATE $<$<NOT:$<PLATFORM_ID:Darwin>>:-s>)

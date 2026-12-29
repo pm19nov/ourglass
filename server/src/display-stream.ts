@@ -9,11 +9,14 @@
  * - `config`  {}: display settings changed; fetch /api/config again;
  * - `photo`   {id}: show this photo now;
  * - `toast`   {text, person?}: a small "Riya added Milk" pill, with that person's face.
+ * - `jarvis`  JarvisState: what the voice assistant is doing (the orb and its cards);
+ * - `voice-level` {level}: how loud the voice is right now, 0–1, while it listens.
  *
  * If the stream is down, the display still polls as before: this only makes things faster.
  */
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Person } from '../../shared/types.js';
+import type { JarvisState } from '../../shared/voice.js';
 
 export type DisplayEvent =
   | { type: 'key'; key: string }
@@ -21,7 +24,9 @@ export type DisplayEvent =
   | { type: 'refresh'; source: 'lists' | 'events' | 'photos' }
   | { type: 'config' }
   | { type: 'photo'; id: string }
-  | { type: 'toast'; text: string; person?: Person };
+  | { type: 'toast'; text: string; person?: Person }
+  | ({ type: 'jarvis' } & JarvisState)
+  | { type: 'voice-level'; level: number };
 
 const isLoopback = (ip: string) => ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
 /** A comment line every 25 s keeps idle connections (and anything between) from timing out. */

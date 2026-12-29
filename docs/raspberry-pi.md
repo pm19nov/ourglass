@@ -159,7 +159,7 @@ sudo raspi-config nonint do_boot_behaviour B4 && sudo raspi-config nonint do_bla
 | Server hangs (still running, not answering) | The watchdog restarts it after 3 missed checks (about a minute). |
 | Page freezes, tab crashes or shows an error page | The page stops sending its 30 s heartbeat, and the watchdog restarts the browser after about 90 s. |
 | JavaScript errors pile up, memory grows | The page reloads itself, but only while the server is answering. It also reloads every night at 3:30. |
-| Wi-Fi says connected, but nothing gets through | The watchdog joins the Wi-Fi again after about 3 minutes, then after 5, 10, 20 and every 30 more. The display carries on from its caches. Wi-Fi power saving, a common cause, is off (`deploy/ourglass-wifi.conf`). |
+| Wi-Fi says connected, but nothing gets through | The watchdog joins the Wi-Fi again after about 3 minutes, then after 5, 10, 20 and every 30 more. If the router doesn't answer either, it restarts the Wi-Fi driver after 5 minutes, and the Pi after 20 (once a day at most). `~/ourglass/data/network.log` says what happened. The display carries on from its caches. Wi-Fi power saving, a common cause, is off (`deploy/ourglass-wifi.conf`). |
 | Whole system freezes | The hardware watchdog reboots the Pi. |
 | No network | Cached calendar, weather and photos keep showing, with an "Offline" badge. |
 | Power cut mid-write | All cache and photo writes are atomic (temporary file, then rename). |

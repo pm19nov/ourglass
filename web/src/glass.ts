@@ -40,6 +40,7 @@ import { addDays } from '../../shared/time.js';
 import { formatDeviceTemp, type Level, systemLevels } from '../../shared/system.js';
 import type { DisplayConfig, Photo, SystemStats, SystemStatsMode, TemperatureUnit, ViewName } from '../../shared/types.js';
 import { currentView, MANUAL_HOLD_MS, type ManualChoice, monthOffsetOf, stepMonth, stepView, VIEW_ORDER } from '../../shared/views.js';
+import type { VoiceStatus } from '../../shared/voice.js';
 import { renderDetail } from './detail.js';
 import { face } from './faces.js';
 import { h, svg } from './dom.js';
@@ -140,6 +141,8 @@ export interface Display {
   current(): ViewName | null;
   /** New device stats for the stats pill (updated in place; no re-render). */
   system(stats: SystemStats, mode: SystemStatsMode, unit: TemperatureUnit): void;
+  /** Jarvis's microphone, for the device card. */
+  voice(status: VoiceStatus): void;
   /** Slide to the next (1) or previous (-1) screen, with nothing selected. */
   flick(step: 1 | -1): void; /** Hold the photo still while something covers the display (a game). */
   pause(paused: boolean): void;
@@ -152,6 +155,8 @@ export interface Display {
 export interface DisplayOptions {
   /** OK on the device card's ⚙: open the phone-setup QR code. Null hides the ⚙ (live demo). */
   onSettings: (() => void) | null;
+  /** ▲ or ▼ on the device card: Jarvis's microphone on or off. */
+  onMic?: (() => void) | null;
 }
 
 export function createDisplay(opts: DisplayOptions = { onSettings: null }): Display {
@@ -323,6 +328,12 @@ export function createDisplay(opts: DisplayOptions = { onSettings: null }): Disp
     requestAnimationFrame(() => [...scenes[view].panes, stats, detail].forEach((p) => p.align()));
   }
 
+  let voiceStatus: VoiceStatus | null = null;
+  function voice(status: VoiceStatus): void {
+    voiceStatus = status;
+    if (mode.kind === 'open') renderOpen();
+  }
+
   let lastStats: { stats: SystemStats; mode: SystemStatsMode; unit: TemperatureUnit } | null = null;
 
   /** Shown always ('on'; at night only when something is wrong), or only when something is wrong ('alerts'). */
@@ -389,6 +400,7 @@ export function createDisplay(opts: DisplayOptions = { onSettings: null }): Disp
     const nodes = renderDetail(last, key, {
       stats: lastStats?.stats ?? null,
       unit: last.config.temperatureUnit,
+      voice: voiceStatus,
       settings: opts.onSettings === null ? null : last.config.phoneApp ? 'phone' : 'setup',
     });
     if (!nodes) {
@@ -410,7 +422,11 @@ export function createDisplay(opts: DisplayOptions = { onSettings: null }): Disp
       detailKeys.replaceChildren(
         ...[
           canStep ? chip('◀ ▶', key.kind === 'list' ? 'Other list' : key.kind === 'day' ? 'Other days' : 'Previous · next') : null,
-          max > 0 ? chip('▲ ▼', 'Scroll') : null,
+          key.kind === 'system' && voiceStatus && opts.onMic
+            ? chip('▲ ▼', voiceStatus.muted ? 'Microphone on' : 'Microphone off')
+            : max > 0
+              ? chip('▲ ▼', 'Scroll')
+              : null,
           key.kind === 'system' && opts.onSettings ? chip('OK', 'Settings') : null,
           chip('Back', 'Close'),
         ].filter((n): n is HTMLSpanElement => n !== null),
@@ -532,6 +548,8 @@ export function createDisplay(opts: DisplayOptions = { onSettings: null }): Disp
           mode = { kind: 'open', target: next };
           scroll = 0;
         }
+      } else if (parseFocusKey(target).kind === 'system' && voiceStatus && opts.onMic) {
+        opts.onMic();
       } else {
         scroll += (k === 'down' ? 1 : -1) * 320;
       }
@@ -570,6 +588,7 @@ export function createDisplay(opts: DisplayOptions = { onSettings: null }): Disp
     current: () => shown,
     system,
     flick,
+    voice,
     pause: (p) => fader.pause(p),
     show,
     showPhoto: (id) => fader.show(id),
