@@ -234,7 +234,7 @@ describe('from the model to a plan', () => {
       '"Change settings"',
       'Location: Springfield',
       'Mumbai Wed 02:30',
-      'CPU 12% busy, RAM 1.1 of 1.8 GB used (61%), 45°C (114°F), disk 18 of 29 GB free, running for 1 days 1 hours, power fine',
+      'CPU 12% busy; RAM 1.1 GB used (61%), 0.7 GB free, 1.8 GB in all; 45°C (114°F); disk 18 GB free, 29 GB in all; running for 1 days 1 hours; power fine',
       'version: 1.2.3',
       'Screen now: Photo. Screens in turn: Home 5 min. Week from 05:00 to 10:00',
       'TV: on at 06:30, off at 22:30',

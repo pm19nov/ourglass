@@ -76,7 +76,7 @@ export class Groq {
       const kind = err instanceof VoiceError ? err.kind : null;
       if (this.opts.model === BACKUP_MODEL || (kind !== 'busy' && kind !== 'failed')) throw err;
       this.opts.log?.(
-        `voice: the main model is ${kind === 'busy' ? 'over its free limit for this minute' : 'not answering properly'}; using the smaller one`,
+        `voice: the main model is ${kind === 'busy' ? 'over its free limit' : 'not answering properly'}; using the smaller one`,
       );
       return this.ask(BACKUP_MODEL, messages, schema).catch((again: unknown) => {
         // It gets the shape wrong now and then (Groq answers 400): a second try is nearly always right.

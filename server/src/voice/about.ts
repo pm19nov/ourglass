@@ -63,15 +63,15 @@ export function describeOurglass(a: About, now: Date): string {
       ? [
           `The Pi: CPU ${s.cpuPercent === null ? 'unknown' : `${Math.round(s.cpuPercent)}% busy`}`,
           s.memoryUsedMb !== null && s.memoryTotalMb !== null
-            ? `RAM ${gb(s.memoryUsedMb)} of ${gb(s.memoryTotalMb)} GB used (${Math.round(s.memoryPercent ?? 0)}%)`
+            ? `RAM ${gb(s.memoryUsedMb)} GB used (${Math.round(s.memoryPercent ?? 0)}%), ${gb(s.memoryTotalMb - s.memoryUsedMb)} GB free, ${gb(s.memoryTotalMb)} GB in all`
             : 'RAM unknown',
           s.temperatureC !== null ? `${Math.round(s.temperatureC)}°C (${Math.round(s.temperatureC * 1.8 + 32)}°F)` : '',
-          a.disk ? `disk ${a.disk.freeGb} of ${a.disk.totalGb} GB free` : '',
+          a.disk ? `disk ${a.disk.freeGb} GB free, ${a.disk.totalGb} GB in all` : '',
           `running for ${since(s.uptimeSeconds)}`,
           s.power ? (s.power.underVoltage || s.power.throttled ? 'its power supply is too weak right now' : 'power fine') : '',
         ]
           .filter(Boolean)
-          .join(', ') + '.'
+          .join('; ') + '.'
       : 'The Pi: no readings.',
     `Ourglass version: ${a.version}.`,
     `Screen now: ${a.view ? (SCREENS[a.view] ?? a.view) : 'unknown'}. Screens in turn: ${turns}.${a.views.week ? ` Week from ${hhmm(a.views.week.from)} to ${hhmm(a.views.week.to)}.` : ''}`,
