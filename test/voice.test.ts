@@ -231,6 +231,7 @@ describe('from the model to a plan', () => {
   it('knows Ourglass itself, when asked', () => {
     const before = buildMessages(home, 'how much RAM is free?', [])[0]!.content;
     expect(before).toContain('Ourglass: not loaded');
+    expect(before).toContain('"Change settings"'); // how to use it needs no asking
     expect(before).not.toMatch(/Springfield|1\.8 GB/);
     const loaded = describeHousehold(home, new Set(['ourglass']));
     for (const fact of [

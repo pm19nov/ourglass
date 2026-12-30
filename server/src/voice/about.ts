@@ -29,7 +29,8 @@ export interface About {
 
 const SCREENS: Record<string, string> = { today: 'Home', family: 'Family', week: 'Week', month: 'Month', ambient: 'Photo' };
 
-const MANUAL = `How to use it:
+/** Always known: it holds nothing of the family's, and without it he makes up menus. */
+export const MANUAL = `How to use Ourglass (for any "how do I", give these steps):
 - TV remote: any arrow highlights things; OK opens what is highlighted full screen; Back steps out; left or right past the edge goes to the next screen (Home, Family, Week, Month, Photo).
 - Settings: highlight the stats pill at the top left, press OK, then OK on "Change settings", and scan the code with a phone. "Pair a phone" is there too, when the phone app is on. The microphone switch is on that pill: OK, then up or down.
 - Phone app: a remote, the lists, adding events, sending photos to the TV, and settings.
@@ -82,5 +83,5 @@ export function describeOurglass(a: About, now: Date): string {
     a.phones === null ? 'Phone app: off.' : `Phone app: on, ${a.phones} paired.`,
     `Your requests today: ${a.voice.usedToday} of ${a.voice.dailyLimit}. You ${a.voice.speaks ? `speak out loud${a.voice.quiet ? `, except from ${hhmm(a.voice.quiet.from)} to ${hhmm(a.voice.quiet.to)}` : ''}` : 'answer on screen only'}.`,
   ];
-  return `${lines.filter(Boolean).join('\n')}\n${MANUAL}`;
+  return lines.filter(Boolean).join('\n');
 }
