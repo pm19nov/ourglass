@@ -115,7 +115,7 @@ export async function startVoice(deps: VoiceDeps): Promise<{ controls: VoiceCont
     : null;
   const jarvis: Jarvis = new Jarvis({
     ear,
-    groq: new Groq({ apiKey: settings.apiKey, model: settings.model, speechModel: settings.speechModel }),
+    groq: new Groq({ apiKey: settings.apiKey, model: settings.model, speechModel: settings.speechModel, log }),
     household,
     hands,
     take: () => store.take(),

@@ -1,6 +1,7 @@
 /**
  * What Jarvis knows about Ourglass itself: where it is, how the Pi is doing, what's on the screen and how to use it.
- * Sent only when a question needs it. Never: passwords, keys, addresses, coordinates, or anyone's phone by name.
+ * Sent with every request: it is short, and asking for it
+ * first cost a second request and was often forgotten. Never: passwords, keys, addresses, coordinates, or anyone's phone by name.
  */
 import type { SystemStats, ViewSchedule } from '../../../shared/types.js';
 import type { WorldClock } from '../../../shared/worldClock.js';

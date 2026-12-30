@@ -228,13 +228,10 @@ describe('from the model to a plan', () => {
     expect(first).not.toMatch(/Dentist|Trip|Bread|Rice|Priya|Sam\b/);
   });
 
-  it('knows Ourglass itself, when asked', () => {
-    const before = buildMessages(home, 'how much RAM is free?', [])[0]!.content;
-    expect(before).toContain('Ourglass: not loaded');
-    expect(before).toContain('"Change settings"'); // how to use it needs no asking
-    expect(before).not.toMatch(/Springfield|1\.8 GB/);
-    const loaded = describeHousehold(home, new Set(['ourglass']));
+  it('knows Ourglass itself', () => {
+    const loaded = buildMessages(home, 'how much RAM is free?', [])[0]!.content;
     for (const fact of [
+      '"Change settings"',
       'Location: Springfield',
       'Mumbai Wed 02:30',
       'CPU 12% busy, RAM 1.1 of 1.8 GB used (61%), 45°C (114°F), disk 18 of 29 GB free, running for 1 days 1 hours, power fine',
@@ -262,10 +259,10 @@ describe('from the model to a plan', () => {
       phones: null,
       behind: [],
     };
-    const little = describeHousehold({ ...home, about: bare }, new Set(['ourglass']));
+    const little = describeHousehold({ ...home, about: bare });
     expect(little).toMatch(/Location: not set.*\nThe Pi: no readings/);
     expect(little).not.toMatch(/undefined|null|NaN/);
-    expect(describeHousehold({ ...home, about: null }, new Set(['ourglass']))).toContain('Ourglass: not loaded');
+    expect(describeHousehold({ ...home, about: null })).not.toContain('Ourglass, right now');
   });
 
   it('knows who added and ticked off what, the hours ahead and the sun', () => {
@@ -446,6 +443,20 @@ describe('Groq', () => {
         : new Response('{}', { status: 429 }),
     );
     expect(await groq(f).think([], {})).toEqual({ small: true });
+    // The smaller one gets a second try at the shape, not a third.
+    let small = 0;
+    const clumsy = (good: number) =>
+      vi.fn<typeof fetch>(async (_url, init) => {
+        if (JSON.parse(init!.body as string).model !== 'openai/gpt-oss-20b') return new Response('{}', { status: 429 });
+        return ++small === good
+          ? new Response(JSON.stringify({ choices: [{ message: { content: '{"second":true}' } }] }))
+          : new Response('{}', { status: 400 });
+      });
+    expect(await groq(clumsy(2)).think([], {})).toEqual({ second: true });
+    small = 0;
+    const never = clumsy(9);
+    await expect(groq(never).think([], {})).rejects.toMatchObject({ kind: 'failed' });
+    expect(never).toHaveBeenCalledTimes(3);
     const wrong = reply({}, 401);
     await expect(groq(wrong).think([], {})).rejects.toMatchObject({ kind: 'key' });
     expect(wrong).toHaveBeenCalledOnce();
@@ -631,18 +642,6 @@ describe('a conversation', () => {
     await speak('and then?', answer({ say: '', needs: ['weather'] }));
     expect(think).toHaveBeenCalledTimes(2);
     expect(phase()).toBe('problem');
-  });
-
-  it('is shown Ourglass when it says it has to check, instead of leaving it at that', async () => {
-    think.mockResolvedValueOnce(answer({ say: 'I need to check the number of photos.' }));
-    await speak('how many photos do you have?', answer({ say: 'There are 212 photos.' }));
-    expect(think).toHaveBeenCalledTimes(2);
-    expect(JSON.stringify(think.mock.calls[1]![0])).toContain('shown on the TV: 212');
-    expect(JSON.stringify(think.mock.calls[1]![0])).toContain('Answer the family now');
-    expect(jarvis.state()).toMatchObject({ phase: 'answer', say: 'There are 212 photos.' });
-    // An answer that only mentions checking is an answer.
-    await speak('is it open?', answer({ say: 'I can’t look that up; check their website.' }));
-    expect(think).toHaveBeenCalledTimes(3);
   });
 
   it('slips away when nobody was talking to it', async () => {

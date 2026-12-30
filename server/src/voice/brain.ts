@@ -38,7 +38,7 @@ export interface Household {
 }
 
 /** What the model can ask to see. Nothing of it is sent until a request needs it. */
-export const NEEDS = ['weather', 'list_items', 'ourglass'] as const;
+export const NEEDS = ['weather', 'list_items'] as const;
 export type Need = (typeof NEEDS)[number];
 
 export type Action =
@@ -131,8 +131,9 @@ const RULES = `You are Jarvis, the voice assistant of a family's wall display. S
 Fill in the JSON:
 - for_me: false if this is clearly background talk, a TV programme, or meant for someone else (another name, like "Hey Travis"); then leave everything else empty. Otherwise true: any question or request you could do something with is for you, also one about yourself ("how many photos do you have?").
 - look_up: how to see the family's calendar. For any question about their plans, a birthday, a holiday or a festival, look it up before answering, even if you know the date. from and to: YYYY-MM-DD, both included, the whole period asked about ("in January" is the whole month, "this week" ends on Sunday); without one, from today to a year from today. A month or date without a year is the next one to come. terms: [] for everything in that period; for one thing, short alternative names it may be written under, in other words, spellings and languages too, e.g. ["memorial day"], ["asha birthday", "asha bday"], ["diwali", "deepavali", "lakshmi puja", "laxmi pujan"]. Fill only for_me and look_up then; you will be asked again with what was found. Adding things needs no look_up. Never repeat one whose results are below.
-- needs: the same for the weather (now, by the hour, the week, sunrise and sunset), for list_items (what is on a list, who added or ticked off what; ticking things off), and for ourglass (where you are, the time in other cities, this device: CPU, RAM, temperature, disk, version; its screens, how many photos, games and phones there are): ask for it here when it is marked "not loaded" below, and fill nothing else. You are part of Ourglass: never answer such a question without asking for it here.
+- needs: the same for the weather (now, by the hour, the week, sunrise and sunset), for list_items (what is on a list, who added or ticked off what; ticking things off): ask for it here when it is marked "not loaded" below, and fill nothing else.
 - say: one short sentence, at most 25 words, plain text. When adding or ticking off, say it as a proposal ("Add these?"), because the family confirms first: never claim it is done. Write times as on the family's clock (given below). For a question about plans, answer from the results below and say the day; with several, say how many or sum them up, since they are listed on screen. A festival can have several days in the results: answer with its main day, not the one whose name looks most like the question (the main day of Diwali is Lakshmi Pujan; Diwali Padwa and Bhaubeej come after it). If a public holiday or festival isn't in the results, give its date only if you are sure of it, and add that it isn't on the calendar. If a birthday or anything personal isn't there, say it isn't on the calendar: never guess.
+- A question about yourself, this device or Ourglass (where you are, CPU, RAM, photos, screens): answer it at once from "Ourglass" below; you have its readings, so never say you need to check.
 - Any other question (a fact, a sum, a word, a joke): answer it from what you know, briefly. If it needs today's news or the internet, say you can't look that up.
 - show: the ids (E1, E2) of the results that answer the question, all of them, in order.
 - asks: true only when you need an answer to continue (an event without a day, for example). Then add nothing yet, and "say" is the question. Don't ask about things you can sensibly assume.
@@ -256,7 +257,7 @@ export function describe(h: Household, parts: ReadonlySet<Need> = new Set(), spo
       ? `${results.join('\n\n')}\n\nThat is everything there is in those periods. Write dates like "Monday, March 1" (and the year if it isn't the next one to come).`
       : 'Calendar: nothing looked up yet.',
     MANUAL,
-    parts.has('ourglass') && h.about ? `Ourglass (loaded):\n${describeOurglass(h.about, h.now)}` : 'Ourglass: not loaded.',
+    h.about ? `Ourglass, right now:\n${describeOurglass(h.about, h.now)}` : '',
     parts.has('weather') ? `Weather (loaded):\n${weather.join('\n')}` : 'Weather: not loaded.',
     final ? 'What you asked to see is above. Answer the family now from it, in a full sentence; never say you need to check.' : '',
   ]
@@ -326,14 +327,6 @@ function askFirst(actions: Action[]): string {
   if (ticks) return ticks > 1 ? 'Shall I tick these off?' : 'Shall I tick this off?';
   return adds > 1 ? 'Shall I add these?' : 'Shall I add this?';
 }
-
-/** "I need to check that.": it says it will look, but didn't ask to see anything. */
-export const stalls = (plan: Plan): boolean =>
-  plan.forMe &&
-  !plan.actions.length &&
-  !plan.needs.length &&
-  !plan.searches.length &&
-  /\b(?:(?:need|have|let me|going|I'll|I’ll|I will) (?:to )?(?:check|look)|checking|looking (?:it |that )?up)\b/i.test(plan.raw);
 
 /** An answer of our own for when the model has none, or only says it is looking. */
 function fallback(looked: Looked[], today: string): string {

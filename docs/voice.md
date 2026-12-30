@@ -38,8 +38,9 @@ On first start it downloads its voice (77 MB; not with `VOICE_SPEAK=off`) and tw
 - **After its name**, the recording of that request (17 seconds at most, with the name) goes to [Groq](https://console.groq.com/docs/your-data) to become text. So does a reply
   while the orb is asking for one. When it mistakes something for its name, that sentence goes too: the orb shows it.
 - **The text then goes back to Groq with as little as possible:** the date and time zone, the names of your lists, and
-  a family name only if it was just spoken. A question about Ourglass itself also sends its place name, the device's
-  readings and version, the screens, and how many photos, games and phones there are; never keys, addresses or phones' names. For a question about plans, the Pi searches the calendar itself (up to 18
+  a family name only if it was just spoken. Every request also has a short fact sheet about Ourglass itself: its place name, your
+  world clocks, the device's readings and version, the screens, the games' titles, and how many photos and phones there are;
+  never keys, addresses or phones' names. For a question about plans, the Pi searches the calendar itself (up to 18
   months ahead) and sends only the events that match (title, time, place; never notes). Open list items and the weather
   go only when a request needs them. People are "@partner" or "@kids" there;
   the real names are filled in on the Pi. (An event's own title is sent as it is.)
