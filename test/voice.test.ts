@@ -633,6 +633,17 @@ describe('a conversation', () => {
     expect(phase()).toBe('problem');
   });
 
+  it('is shown Ourglass when it says it has to check, instead of leaving it at that', async () => {
+    think.mockResolvedValueOnce(answer({ say: 'I need to check the number of photos.' }));
+    await speak('how many photos do you have?', answer({ say: 'There are 212 photos.' }));
+    expect(think).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(think.mock.calls[1]![0])).toContain('Photos: 212');
+    expect(jarvis.state()).toMatchObject({ phase: 'answer', say: 'There are 212 photos.' });
+    // An answer that only mentions checking is an answer.
+    await speak('is it open?', answer({ say: 'I can’t look that up; check their website.' }));
+    expect(think).toHaveBeenCalledTimes(3);
+  });
+
   it('slips away when nobody was talking to it', async () => {
     jarvis.wake();
     jarvis.nothing();

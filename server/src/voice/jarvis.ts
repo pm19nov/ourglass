@@ -20,6 +20,7 @@ import {
   type Looked,
   type Need,
   remember,
+  stalls,
   toCards,
   toPlan,
 } from './brain.js';
@@ -199,6 +200,8 @@ export class Jarvis {
       return toPlan(await this.opts.groq.think(messages, final ? FINAL_SCHEMA : ANSWER_SCHEMA), h, this.looked, fresh);
     };
     let plan = await ask();
+    // What it forgets to ask for is nearly always something about Ourglass itself.
+    if (stalls(plan)) plan = { ...plan, needs: ['ourglass'] };
     // The first time it sees no calendar, weather or list items; only what this request needs is added.
     if ((plan.needs.length || plan.searches.length) && turn === this.turn) {
       plan.needs.forEach((n) => this.parts.add(n));

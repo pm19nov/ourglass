@@ -32,7 +32,9 @@ const SCREENS: Record<string, string> = { today: 'Home', family: 'Family', week:
 /** Always known: it holds nothing of the family's, and without it he makes up menus. */
 export const MANUAL = `How to use Ourglass (for any "how do I", give these steps):
 - TV remote: any arrow highlights things; OK opens what is highlighted full screen; Back steps out; left or right past the edge goes to the next screen (Home, Family, Week, Month, Photo).
-- Settings: highlight the stats pill at the top left, press OK, then OK on "Change settings", and scan the code with a phone. "Pair a phone" is there too, when the phone app is on. The microphone switch is on that pill: OK, then up or down.
+- Settings: highlight the stats pill at the top left, press OK, then OK on "Change settings", and scan the code with a phone.
+- Pair a phone (for the phone app): highlight the stats pill, press OK, then OK on "Pair a phone", and scan the code with that phone.
+- Microphone on or off: highlight the stats pill, press OK, then up or down.
 - Phone app: a remote, the lists, adding events, sending photos to the TV, and settings.
 - Games mode: the Xbox or PlayStation button on a controller opens the games.
 - Jarvis (you): adds to lists and the calendar after a yes, ticks items off, takes back the last thing, answers questions, switches screens.`;

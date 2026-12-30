@@ -326,6 +326,14 @@ function askFirst(actions: Action[]): string {
   return adds > 1 ? 'Shall I add these?' : 'Shall I add this?';
 }
 
+/** "I need to check that.": it says it will look, but didn't ask to see anything. */
+export const stalls = (plan: Plan): boolean =>
+  plan.forMe &&
+  !plan.actions.length &&
+  !plan.needs.length &&
+  !plan.searches.length &&
+  /\b(?:(?:need|have|let me|going|I'll|I’ll|I will) (?:to )?(?:check|look)|checking|looking (?:it |that )?up)\b/i.test(plan.raw);
+
 /** An answer of our own for when the model has none, or only says it is looking. */
 function fallback(looked: Looked[], today: string): string {
   if (looked.some((l) => l.found.length)) return 'Here’s what I found.';
