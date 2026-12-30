@@ -7,6 +7,9 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 ### Added
 - **Jarvis speaks:** he says his answers and questions out loud through the TV, and listens for your reply when he has
   finished. The voice is made on the Pi. Quiet from 22:00 to 07:00 (`VOICE_QUIET`), or always with `VOICE_SPEAK=off`.
+- **Jarvis knows Ourglass:** where it is, the time in your other cities, CPU, memory, temperature and disk, the version,
+  screens, photos, games and phones, how to do things with the remote; also who added or ticked off what, the weather by
+  the hour, sunrise and sunset. He answers general questions too.
 
 ## [0.6.0] – 2026-12-29
 
