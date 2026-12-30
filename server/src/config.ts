@@ -222,6 +222,30 @@ const schema = z
         .regex(/^[A-Za-z0-9_:=,.-]{1,80}$/, 'Must be an ALSA device name, e.g. plughw:CARD=USB,DEV=0')
         .optional(),
     ),
+    VOICE_SPEAK: choice<'on' | 'off'>('VOICE_SPEAK', { on: 'on', off: 'off' }, 'on'),
+    // An ALSA device name; empty = the HDMI port with the TV on it.
+    VOICE_OUTPUT: optionalText.pipe(
+      z
+        .string()
+        .regex(/^[A-Za-z0-9_:=,.-]{1,80}$/, 'Must be an ALSA device name, e.g. default:CARD=vc4hdmi0')
+        .optional(),
+    ),
+    VOICE_QUIET: z
+      .string()
+      .default('22:00-07:00')
+      .transform((v, ctx) => {
+        if (/^(off|none|)$/i.test(v.trim())) return null;
+        const [from, to, more] = v.split('-').map((t) => {
+          try {
+            return parseClockTime(t.trim());
+          } catch {
+            return NaN;
+          }
+        });
+        if (more === undefined && Number.isFinite(from) && Number.isFinite(to)) return { from: from!, to: to! };
+        ctx.addIssue({ code: 'custom', message: 'Must be two times, e.g. 22:00-07:00, or off' });
+        return z.NEVER;
+      }),
     VOICE_SENSITIVITY: z.coerce.number().min(1).max(14).default(9),
     VOICE_DAILY_LIMIT: z.coerce.number().int().min(1).max(5000).default(90),
     VOICE_MODEL: modelId.default('openai/gpt-oss-120b'),
@@ -360,8 +384,13 @@ export interface Config {
     speechModel: string;
     /** VOICE_MIC; null = find a USB microphone. */
     mic: string | null;
+    /** Answers out loud too. */
+    speak: boolean;
+    /** VOICE_OUTPUT; null = find the TV. */
+    output: string | null;
+    /** When it only writes, in minutes of the day; null = never. */
+    quiet: { from: number; to: number } | null;
     /** How easily something is taken for the name, 1–14. */
-    /** 0.5–9: how unsure it may be that it heard the name. */
     sensitivity: number;
     /** Most requests sent in a day. */
     dailyLimit: number;
@@ -456,6 +485,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
             model: e.VOICE_MODEL,
             speechModel: e.VOICE_SPEECH_MODEL,
             mic: e.VOICE_MIC ?? null,
+            speak: e.VOICE_SPEAK === 'on',
+            output: e.VOICE_OUTPUT ?? null,
+            quiet: e.VOICE_QUIET,
             sensitivity: e.VOICE_SENSITIVITY,
             dailyLimit: e.VOICE_DAILY_LIMIT,
             dir: path.resolve(e.DATA_DIR, 'voice'),

@@ -32,11 +32,13 @@ export interface JarvisState {
   phase: JarvisPhase;
   /** What was heard, shown back in quotes. */
   heard?: string;
-  /** What Jarvis says, as text (the TV has no sound). */
+  /** What Jarvis says: always on screen, and out loud when he has a voice. */
   say?: string;
   cards?: JarvisCard[];
   /** The microphone is open for a reply ("yes", or an answer to Jarvis's question). */
   replying?: boolean;
+  /** He is saying it out loud; the microphone opens (if at all) when he is done. */
+  speaking?: boolean;
   /** `done` only: whether Back can still take it out again. */
   canUndo?: boolean;
 }
@@ -47,6 +49,8 @@ export interface VoiceStatus {
   muted: boolean;
   /** `ok`: hearing sound. `starting`: not yet. Anything else is a sentence saying what's wrong. */
   mic: 'ok' | 'starting' | (string & {});
+  /** His voice. `ok`; `off` (VOICE_SPEAK); `quiet` hours; `starting`; else a sentence saying what's wrong. */
+  speech: 'ok' | 'off' | 'quiet' | 'starting' | (string & {});
   /** Requests sent to the speech service today, and the most it will send in a day. */
   usedToday: number;
   dailyLimit: number;

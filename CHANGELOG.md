@@ -4,6 +4,10 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 
 ## [Unreleased]
 
+### Added
+- **Jarvis speaks:** he says his answers and questions out loud through the TV, and listens for your reply when he has
+  finished. The voice is made on the Pi. Quiet from 22:00 to 07:00 (`VOICE_QUIET`), or always with `VOICE_SPEAK=off`.
+
 ## [0.6.0] – 2026-12-29
 
 ### Added
