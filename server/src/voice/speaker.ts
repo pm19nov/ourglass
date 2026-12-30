@@ -2,45 +2,19 @@
  * Playing sound on the TV: `aplay` straight to HDMI, so the lean session's sound server stays off. On a Mac
  * (development) ffplay plays it.
  */
-import { type ChildProcess, execFile, spawn } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
+import { detectHdmiAudioDevice } from '../games/retroarch.js';
 import { OUT_BYTES, OUT_RATE } from './sound.js';
 
 /** Longer than the sound itself by this much: the player hangs (a TV that went away mid-sentence). */
 const HANG_MS = 5_000;
-
-/** Playback devices in `aplay -l`, HDMI ones first. By card name: numbers change between boots. */
-export function playbackCards(listing: string): { card: string; hdmi: boolean }[] {
-  const found = [...listing.matchAll(/^card \d+: (\S+) \[([^\]]*)\], device \d+: (.*)$/gm)].map((m) => ({
-    card: m[1]!,
-    hdmi: /hdmi/i.test(`${m[1]} ${m[2]} ${m[3]}`),
-  }));
-  const cards = found.filter((f, i) => found.findIndex((o) => o.card === f.card) === i);
-  return [...cards.filter((c) => c.hdmi), ...cards.filter((c) => !c.hdmi)];
-}
-
-const run = (bin: string, args: string[]) =>
-  new Promise<string>((resolve, reject) =>
-    execFile(bin, args, { env: { ...process.env, LC_ALL: 'C' }, timeout: 5_000 }, (err, stdout) => (err ? reject(err) : resolve(stdout))),
-  );
-
-/** The HDMI port with a TV on it (a Pi 4 has two), else the first output there is. */
-async function findOutput(): Promise<string> {
-  const cards = playbackCards(await run('aplay', ['-l']));
-  if (!cards.length) throw new Error('There is no sound output.');
-  for (const { card, hdmi } of cards) {
-    if (!hdmi) continue;
-    const jack = await run('amixer', ['-c', card, 'cget', "iface=CARD,name='HDMI Jack'"]).catch(() => '');
-    if (/: values=on/.test(jack)) return `default:CARD=${card}`;
-  }
-  return `default:CARD=${cards[0]!.card}`;
-}
 
 async function command(device: string | null): Promise<[string, string[]]> {
   if (process.platform === 'darwin') {
     const raw = ['-f', 's16le', '-ar', String(OUT_RATE), '-ch_layout', 'stereo', '-i', '-'];
     return ['ffplay', ['-hide_banner', '-loglevel', 'error', '-nodisp', '-autoexit', ...raw]];
   }
-  const to = device ?? (await findOutput());
+  const to = device ?? (await detectHdmiAudioDevice());
   return ['aplay', ['-q', '-D', to, '-t', 'raw', '-f', 'S16_LE', '-r', String(OUT_RATE), '-c', '2']];
 }
 

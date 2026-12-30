@@ -8,6 +8,7 @@ import type { EventWriter } from '../calendar/write.js';
 import type { Config } from '../config.js';
 import type { DisplayStream } from '../display-stream.js';
 import type * as Todoist from '../todoist.js';
+import type { About } from './about.js';
 import type { Household } from './brain.js';
 import { EarProcess } from './ear.js';
 import { Groq } from './groq.js';
@@ -27,6 +28,8 @@ export interface VoiceDeps {
   yearAhead: Sources['events'];
   events: EventWriter | null;
   todoist: Pick<typeof Todoist, 'addTask' | 'closeTask' | 'reopenTask' | 'deleteTask'>;
+  /** Ourglass itself; the voice part is filled in here. */
+  about: () => Promise<Omit<About, 'voice'>>;
   busy: () => boolean;
   log: (msg: string) => void;
 }
@@ -39,10 +42,11 @@ export async function startVoice(deps: VoiceDeps): Promise<{ controls: VoiceCont
 
   const household = async (): Promise<Household> => {
     // Whatever is there: one source being down shouldn't stop Jarvis from adding milk.
-    const [calendars, lists, weather] = await Promise.all([
+    const [calendars, lists, weather, about] = await Promise.all([
       Promise.allSettled([...sources.events, ...yearAhead].map((s) => s.get())),
       sources.lists?.get().catch(() => null) ?? null,
       sources.weather.get().catch(() => null),
+      deps.about().catch(() => null),
     ]);
     return {
       now: new Date(),
@@ -52,6 +56,10 @@ export async function startVoice(deps: VoiceDeps): Promise<{ controls: VoiceCont
       events: mergeEvents(calendars.flatMap((r) => (r.status === 'fulfilled' ? [r.value.data] : []))),
       lists: lists?.data ?? [],
       weather: weather?.data ?? null,
+      about: about && {
+        ...about,
+        voice: { usedToday: store.used(), dailyLimit: settings.dailyLimit, speaks: settings.speak, quiet: settings.quiet },
+      },
       canAddEvents: events?.available() ?? false,
     };
   };

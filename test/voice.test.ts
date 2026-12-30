@@ -29,7 +29,6 @@ import { ensureModels, MODELS } from '../server/src/voice/models.js';
 import { readScore, spotterProgram, WhisperSpotter } from '../server/src/voice/name.js';
 import { glide, loadPhonemizer, pieceToIds, toIds } from '../server/src/voice/phonemes.js';
 import { finish, levels, OUT_BYTES, silence, VOICE_RATE } from '../server/src/voice/sound.js';
-import { playbackCards } from '../server/src/voice/speaker.js';
 import { type Hands, NOTE, perform, pickCalendar } from '../server/src/voice/perform.js';
 import { registerVoiceRoutes, type VoiceControls } from '../server/src/voice/routes.js';
 import { foundCard, MAX_FOUND, search, upcoming } from '../server/src/voice/search.js';
@@ -69,6 +68,31 @@ const home: Household = {
   events: [],
   lists,
   weather: null,
+  about: {
+    place: 'Springfield',
+    worldClocks: [{ label: 'Mumbai', timeZone: 'Asia/Kolkata' }],
+    system: {
+      cpuPercent: 12.4,
+      memoryPercent: 61,
+      memoryUsedMb: 1126,
+      memoryTotalMb: 1845,
+      temperatureC: 45.3,
+      power: { underVoltage: false, throttled: false, everUnderVoltage: false },
+      load1: 0.3,
+      uptimeSeconds: 90_000,
+      sampledAt: '2026-12-29T21:00:00Z',
+    },
+    disk: { freeGb: 18, totalGb: 29 },
+    version: '1.2.3',
+    view: 'ambient',
+    views: { week: { from: 300, to: 600 }, rotation: [{ view: 'today', minutes: 5 }] },
+    tv: { onAt: 390, offAt: 1350 },
+    photos: 212,
+    behind: ['weather'],
+    games: ['Tetris'],
+    phones: 2,
+    voice: { usedToday: 3, dailyLimit: 90, speaks: true, quiet: { from: 1320, to: 420 } },
+  },
   canAddEvents: true,
 };
 const answer = (over: Record<string, unknown> = {}) => ({
@@ -202,6 +226,66 @@ describe('from the model to a plan', () => {
     expect(first).toContain('Grocery');
     expect(first).toContain('called maya');
     expect(first).not.toMatch(/Dentist|Trip|Bread|Rice|Priya|Sam\b/);
+  });
+
+  it('knows Ourglass itself, when asked', () => {
+    const before = buildMessages(home, 'how much RAM is free?', [])[0]!.content;
+    expect(before).toContain('Ourglass: not loaded');
+    expect(before).not.toMatch(/Springfield|1\.8 GB/);
+    const loaded = describeHousehold(home, new Set(['ourglass']));
+    for (const fact of [
+      'Location: Springfield',
+      'Mumbai Wed 02:30',
+      'CPU 12% busy, RAM 1.1 of 1.8 GB used (61%), 45°C (114°F), disk 18 of 29 GB free, running for 1 days 1 hours, power fine',
+      'version: 1.2.3',
+      'Screen now: Photo. Screens in turn: Home 5 min. Week from 05:00 to 10:00',
+      'TV: on at 06:30, off at 22:30',
+      'Photos: 212',
+      'Not up to date right now: weather',
+      '1 games: Tetris',
+      '2 paired',
+      '3 of 90',
+      'except from 22:00 to 07:00',
+    ])
+      expect(loaded).toContain(fact);
+    // Nothing set up, nothing measured (a Mac): still true sentences.
+    const bare = {
+      ...home.about!,
+      place: '',
+      worldClocks: [],
+      system: null,
+      disk: null,
+      view: null,
+      tv: null,
+      games: null,
+      phones: null,
+      behind: [],
+    };
+    const little = describeHousehold({ ...home, about: bare }, new Set(['ourglass']));
+    expect(little).toMatch(/Location: not set.*\nThe Pi: no readings/);
+    expect(little).not.toMatch(/undefined|null|NaN/);
+    expect(describeHousehold({ ...home, about: null }, new Set(['ourglass']))).toContain('Ourglass: not loaded');
+  });
+
+  it('knows who added and ticked off what, the hours ahead and the sun', () => {
+    const at = '2026-12-29T20:00:00Z';
+    const list: TodoList = {
+      ...lists[0]!,
+      items: [{ id: 't1', title: 'Bread', by: 'partner' }],
+      done: [{ id: 'd', title: 'Milk', by: 'you', at }],
+    };
+    const weather = {
+      unit: 'F' as const,
+      current: { temp: 40, code: 0, isDay: true },
+      daily: [
+        { date: '2026-12-29', code: 3, high: 44, low: 30, precipChance: 10, sunrise: '2026-12-29T07:19', sunset: '2026-12-29T16:36' },
+      ],
+      hourly: [{ time: '2026-12-29T17:00', temp: 38, code: 61, precipChance: 60 }],
+    };
+    const text = describeHousehold({ ...home, lists: [list], weather }, new Set(['list_items', 'weather']));
+    expect(text).toContain('[t1] Bread (added by @partner). Ticked off today: Milk (by @you)');
+    expect(text).toContain('by the hour (chance of rain): 17:00 38° rain (60%)');
+    expect(text).toContain('sun 07:19-16:36');
   });
 
   it('puts the names in on this device', () => {
@@ -810,16 +894,6 @@ describe('the mouth', () => {
     expect(finish(new Float32Array(0))).toHaveLength(0);
     expect(levels(Buffer.concat([silence(320), quiet]), 160).slice(0, 4)).toEqual([0, 0, expect.any(Number), expect.any(Number)]);
     expect(levels(quiet, 160)[1]).toBeGreaterThan(0.3);
-  });
-
-  it('finds the sound outputs, HDMI first, each card once', () => {
-    const listing = `**** List of PLAYBACK Hardware Devices ****
-card 0: Headphones [bcm2835 Headphones], device 0: bcm2835 Headphones [bcm2835 Headphones]
-  Subdevices: 8/8
-card 1: vc4hdmi0 [vc4-hdmi-0], device 0: MAI PCM i2s-hifi-0 [MAI PCM i2s-hifi-0]
-card 2: vc4hdmi1 [vc4-hdmi-1], device 0: MAI PCM i2s-hifi-0 [MAI PCM i2s-hifi-0]`;
-    expect(playbackCards(listing).map((c) => c.card)).toEqual(['vc4hdmi0', 'vc4hdmi1', 'Headphones']);
-    expect(playbackCards('aplay: device_list: no soundcards found...')).toEqual([]);
   });
 
   describe('its process', () => {

@@ -17,7 +17,10 @@ export interface MouthOptions {
 }
 export type MouthCommand = { type: 'say'; id: number; text: string } | { type: 'stop' };
 export type MouthMessage =
-  { type: 'ready' } | { type: 'level'; level: number } | { type: 'done'; id: number; problem?: string } | { type: 'broken'; why: string };
+  | { type: 'ready' }
+  | { type: 'level'; level: number }
+  | { type: 'done'; id: number; problem?: string; firstMs?: number }
+  | { type: 'broken'; why: string };
 
 /** A TV swallows the first moment of sound after a silence. */
 const LEAD_MS = 300;
@@ -61,8 +64,12 @@ try {
     playing = null;
   };
 
+  /** From being asked to the first sound. */
+  let firstMs: number | undefined;
   const say = async (text: string): Promise<void> => {
     stop();
+    const asked = Date.now();
+    firstMs = undefined;
     const me = current;
     const wanted = () => me === current;
     const loud: number[] = [];
@@ -75,6 +82,7 @@ try {
           out = await play(options.device);
           if (!wanted()) return out.stop();
           playing = out;
+          firstMs = Date.now() - asked;
           const lead = silence(LEAD_MS);
           out.write(lead);
           loud.push(...levels(lead, LEVEL_MS));
@@ -104,7 +112,7 @@ try {
     const m = raw as MouthCommand;
     if (m.type === 'stop') return stop();
     say(m.text).then(
-      () => send({ type: 'done', id: m.id }),
+      () => send({ type: 'done', id: m.id, ...(firstMs === undefined ? {} : { firstMs }) }),
       (err: Error) => send({ type: 'done', id: m.id, problem: err.message }),
     );
   });

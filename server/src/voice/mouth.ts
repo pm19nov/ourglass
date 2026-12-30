@@ -126,6 +126,7 @@ export class MouthProcess implements Mouth {
         const problem = m.problem ? `Couldn’t speak: ${m.problem}` : '';
         if (problem && problem !== this.problem) log(`voice: ${problem}`);
         this.problem = problem;
+        if (m.firstMs !== undefined) log(`voice: spoke after ${(m.firstMs / 1000).toFixed(1)} s`);
         if (!problem) this.failures = 0;
         if (this.saying?.id === m.id) this.finish();
       }

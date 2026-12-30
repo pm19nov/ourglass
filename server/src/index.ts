@@ -1,3 +1,4 @@
+import { statfs } from 'node:fs/promises';
 import path from 'node:path';
 import type { CalendarEvent, TodoList, Weather } from '../../shared/types.js';
 import { formatTime, setClockFormat } from '../../shared/format.js';
@@ -24,6 +25,7 @@ import { downloadImage, type StoredPhoto, storedPhotosSchema, syncAlbum } from '
 import { processPhoto } from './photos/process.js';
 import { buildSetupOnlyApp } from './setup/routes.js';
 import { DEFAULT_SETUP_PORT, lanAddress, SetupManager } from './setup/setup.js';
+import { appVersion } from './release.js';
 import { SystemMonitor } from './system.js';
 import { CecController, readHdmiConnected } from './tv/cec.js';
 import { TvManager } from './tv/tv.js';
@@ -305,6 +307,30 @@ const eventWriter = config.calendar.accounts.length
     })
   : null;
 
+/** What Jarvis may say about Ourglass itself (server/src/voice/about.ts). */
+async function aboutOurglass() {
+  const disk = await statfs(config.dataDir).catch(() => null);
+  const toGb = (blocks: number) => Math.round((blocks * disk!.bsize) / 1024 ** 3);
+  const all = [sources.weather, ...sources.events, sources.photos, ...(sources.lists ? [sources.lists] : [])];
+  return {
+    place: config.locationName,
+    worldClocks: config.display.worldClocks,
+    system: await system.current().catch(() => null),
+    disk: disk && { freeGb: toGb(disk.bavail), totalGb: toGb(disk.blocks) },
+    version: appVersion() ?? 'unknown',
+    view: app.displayStatus?.()?.view ?? null,
+    views: config.views,
+    tv: config.tv.control ? { onAt: config.tv.schedule.onAt, offAt: config.tv.schedule.offAt } : null,
+    photos: (sources.photos.current()?.length ?? 0) + (phone?.uploads.list().length ?? 0),
+    behind: all
+      .map((s) => s.status())
+      .filter((s) => s.stale || !s.fetchedAt)
+      .map((s) => s.name.replace(/:.*/, '')),
+    games: games ? (await games.library.list()).map((g) => g.title) : null,
+    phones: phone ? phone.devices.list().length : null,
+  };
+}
+
 // Jarvis, the voice assistant (VOICE=on). Like the phone app, a problem here never takes the TV down with it.
 const yearAhead = config.voice ? calendarSources(true) : [];
 const voice = config.voice
@@ -317,6 +343,7 @@ const voice = config.voice
       yearAhead,
       events: eventWriter,
       todoist: { addTask, closeTask, reopenTask, deleteTask },
+      about: aboutOurglass,
       busy: () => games?.launcher.busy() ?? false,
       log: (m) => app.log.info(m),
     }).catch((err: unknown) => {
