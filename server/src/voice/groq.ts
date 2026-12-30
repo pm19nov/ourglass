@@ -30,6 +30,7 @@ export interface GroqOptions {
   model: string;
   speechModel: string;
   fetchImpl?: typeof fetch;
+  log?: (msg: string) => void;
 }
 
 export interface ChatMessage {
@@ -74,7 +75,14 @@ export class Groq {
     } catch (err) {
       const kind = err instanceof VoiceError ? err.kind : null;
       if (this.opts.model === BACKUP_MODEL || (kind !== 'busy' && kind !== 'failed')) throw err;
-      return this.ask(BACKUP_MODEL, messages, schema);
+      this.opts.log?.(
+        `voice: the main model is ${kind === 'busy' ? 'over its free limit' : 'not answering properly'}; using the smaller one`,
+      );
+      return this.ask(BACKUP_MODEL, messages, schema).catch((again: unknown) => {
+        // It gets the shape wrong now and then (Groq answers 400): a second try is nearly always right.
+        if (!(again instanceof VoiceError) || again.kind !== 'failed') throw again;
+        return this.ask(BACKUP_MODEL, messages, schema);
+      });
     }
   }
 

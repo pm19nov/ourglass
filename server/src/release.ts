@@ -128,3 +128,18 @@ export function assessRollout(
   }
   return { state: next, verdict: { status: 'waiting', detail } };
 }
+
+/** The version in package.json ("0.6.0"), next to the code that is running. */
+export function appVersion(from = path.dirname(fileURLToPath(import.meta.url))): string | null {
+  for (let dir = from; ; dir = path.dirname(dir)) {
+    const file = path.join(dir, 'package.json');
+    if (existsSync(file)) {
+      try {
+        return (JSON.parse(readFileSync(file, 'utf8')) as { version?: string }).version ?? null;
+      } catch {
+        return null;
+      }
+    }
+    if (dir === path.dirname(dir)) return null;
+  }
+}

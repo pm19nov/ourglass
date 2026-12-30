@@ -5,6 +5,7 @@ import path from 'node:path';
 import Fastify from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CalendarEvent, TodoList } from '../shared/types.js';
+import { pieces, speakable } from '../shared/speakable.js';
 import { isUndo, jarvisKey, type JarvisState, stripWake, yesNo } from '../shared/voice.js';
 import { loadConfig } from '../server/src/config.js';
 import {
@@ -23,8 +24,11 @@ import { Groq, VoiceError } from '../server/src/voice/groq.js';
 import { Jarvis, look, SHOW_MS } from '../server/src/voice/jarvis.js';
 import { Listener, type ListenerEvent } from '../server/src/voice/listener.js';
 import { captureFixes, pickCaptureDevice } from '../server/src/voice/mic.js';
+import { isQuiet, type Mouth, MouthProcess } from '../server/src/voice/mouth.js';
 import { ensureModels, MODELS } from '../server/src/voice/models.js';
 import { readScore, spotterProgram, WhisperSpotter } from '../server/src/voice/name.js';
+import { glide, loadPhonemizer, pieceToIds, toIds } from '../server/src/voice/phonemes.js';
+import { finish, levels, OUT_BYTES, silence, VOICE_RATE } from '../server/src/voice/sound.js';
 import { type Hands, NOTE, perform, pickCalendar } from '../server/src/voice/perform.js';
 import { registerVoiceRoutes, type VoiceControls } from '../server/src/voice/routes.js';
 import { foundCard, MAX_FOUND, search, upcoming } from '../server/src/voice/search.js';
@@ -64,6 +68,31 @@ const home: Household = {
   events: [],
   lists,
   weather: null,
+  about: {
+    place: 'Springfield',
+    worldClocks: [{ label: 'Mumbai', timeZone: 'Asia/Kolkata' }],
+    system: {
+      cpuPercent: 12.4,
+      memoryPercent: 61,
+      memoryUsedMb: 1126,
+      memoryTotalMb: 1845,
+      temperatureC: 45.3,
+      power: { underVoltage: false, throttled: false, everUnderVoltage: false },
+      load1: 0.3,
+      uptimeSeconds: 90_000,
+      sampledAt: '2026-12-29T21:00:00Z',
+    },
+    disk: { freeGb: 18, totalGb: 29 },
+    version: '1.2.3',
+    view: 'ambient',
+    views: { week: { from: 300, to: 600 }, rotation: [{ view: 'today', minutes: 5 }] },
+    tv: { onAt: 390, offAt: 1350 },
+    photos: 212,
+    behind: ['weather'],
+    games: ['Tetris'],
+    phones: 2,
+    voice: { usedToday: 3, dailyLimit: 90, speaks: true, quiet: { from: 1320, to: 420 } },
+  },
   canAddEvents: true,
 };
 const answer = (over: Record<string, unknown> = {}) => ({
@@ -197,6 +226,64 @@ describe('from the model to a plan', () => {
     expect(first).toContain('Grocery');
     expect(first).toContain('called maya');
     expect(first).not.toMatch(/Dentist|Trip|Bread|Rice|Priya|Sam\b/);
+  });
+
+  it('knows Ourglass itself', () => {
+    const loaded = buildMessages(home, 'how much RAM is free?', [])[0]!.content;
+    for (const fact of [
+      '"Change settings"',
+      'Location: Springfield',
+      'Mumbai Wed 02:30',
+      'CPU 12% busy; RAM 1.1 GB used (61%), 0.7 GB free, 1.8 GB in all; 45°C (114°F); disk 18 GB free, 29 GB in all; running for 1 days 1 hours; power fine',
+      'version: 1.2.3',
+      'Screen now: Photo. Screens in turn: Home 5 min. Week from 05:00 to 10:00',
+      'TV: on at 06:30, off at 22:30',
+      'shown on the TV: 212',
+      'Not up to date right now: weather',
+      '1 games: Tetris',
+      '2 paired',
+      '3 of 90',
+      'except from 22:00 to 07:00',
+    ])
+      expect(loaded).toContain(fact);
+    // Nothing set up, nothing measured (a Mac): still true sentences.
+    const bare = {
+      ...home.about!,
+      place: '',
+      worldClocks: [],
+      system: null,
+      disk: null,
+      view: null,
+      tv: null,
+      games: null,
+      phones: null,
+      behind: [],
+    };
+    const little = describeHousehold({ ...home, about: bare });
+    expect(little).toMatch(/Location: not set.*\nThe Pi: no readings/);
+    expect(little).not.toMatch(/undefined|null|NaN/);
+    expect(describeHousehold({ ...home, about: null })).not.toContain('Ourglass, right now');
+  });
+
+  it('knows who added and ticked off what, the hours ahead and the sun', () => {
+    const at = '2026-12-29T20:00:00Z';
+    const list: TodoList = {
+      ...lists[0]!,
+      items: [{ id: 't1', title: 'Bread', by: 'partner' }],
+      done: [{ id: 'd', title: 'Milk', by: 'you', at }],
+    };
+    const weather = {
+      unit: 'F' as const,
+      current: { temp: 40, code: 0, isDay: true },
+      daily: [
+        { date: '2026-12-29', code: 3, high: 44, low: 30, precipChance: 10, sunrise: '2026-12-29T07:19', sunset: '2026-12-29T16:36' },
+      ],
+      hourly: [{ time: '2026-12-29T17:00', temp: 38, code: 61, precipChance: 60 }],
+    };
+    const text = describeHousehold({ ...home, lists: [list], weather }, new Set(['list_items', 'weather']));
+    expect(text).toContain('[t1] Bread (added by @partner). Ticked off today: Milk (by @you)');
+    expect(text).toContain('by the hour (chance of rain): 17:00 38° rain (60%)');
+    expect(text).toContain('sun 07:19-16:36');
   });
 
   it('puts the names in on this device', () => {
@@ -356,6 +443,20 @@ describe('Groq', () => {
         : new Response('{}', { status: 429 }),
     );
     expect(await groq(f).think([], {})).toEqual({ small: true });
+    // The smaller one gets a second try at the shape, not a third.
+    let small = 0;
+    const clumsy = (good: number) =>
+      vi.fn<typeof fetch>(async (_url, init) => {
+        if (JSON.parse(init!.body as string).model !== 'openai/gpt-oss-20b') return new Response('{}', { status: 429 });
+        return ++small === good
+          ? new Response(JSON.stringify({ choices: [{ message: { content: '{"second":true}' } }] }))
+          : new Response('{}', { status: 400 });
+      });
+    expect(await groq(clumsy(2)).think([], {})).toEqual({ second: true });
+    small = 0;
+    const never = clumsy(9);
+    await expect(groq(never).think([], {})).rejects.toMatchObject({ kind: 'failed' });
+    expect(never).toHaveBeenCalledTimes(3);
     const wrong = reply({}, 401);
     await expect(groq(wrong).think([], {})).rejects.toMatchObject({ kind: 'key' });
     expect(wrong).toHaveBeenCalledOnce();
@@ -509,7 +610,7 @@ describe('a conversation', () => {
   it('keeps the cards when someone in the room says something else', async () => {
     await speak('add milk', milk);
     await speak('Maya, shoes on please', answer({ for_me: false }));
-    expect(jarvis.state()).toMatchObject({ phase: 'confirm', say: 'Add these?' });
+    expect(jarvis.state()).toMatchObject({ phase: 'confirm', say: 'Shall I add these?' });
     await jarvis.yes();
     expect(hands.addTask).toHaveBeenCalledTimes(2);
   });
@@ -609,6 +710,265 @@ describe('a conversation', () => {
     expect(hands.deleteTask).toHaveBeenCalledTimes(2);
     await speak('undo');
     expect(jarvis.state()).toMatchObject({ phase: 'problem', say: 'There’s nothing to undo.' });
+  });
+});
+
+describe('a conversation out loud', () => {
+  let ear: Record<'wait' | 'reply' | 'pause', ReturnType<typeof vi.fn<() => void>>>;
+  let able: boolean;
+  let spoken: string[];
+  let finished: (() => void) | null;
+  let mouth: Mouth;
+  let thought: unknown;
+  let said: string;
+  let addTask: ReturnType<typeof vi.fn>;
+  let jarvis: Jarvis;
+  const settle = () => vi.advanceTimersByTimeAsync(0);
+  const hear = async (text: string, a?: unknown) => {
+    [said, thought] = [text, a ?? thought];
+    await jarvis.heard(Buffer.from('RIFF'));
+  };
+  const finishSpeaking = async () => {
+    finished!();
+    await settle();
+  };
+  /** What the ear was last told to do. */
+  const earIs = () => {
+    const last = (['wait', 'reply', 'pause'] as const).map((k) => [k, ear[k].mock.invocationCallOrder.at(-1) ?? 0] as const);
+    return last.sort((x, y) => y[1] - x[1])[0]![0];
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    able = true;
+    spoken = [];
+    finished = null;
+    ear = { wait: vi.fn(), reply: vi.fn(), pause: vi.fn() };
+    addTask = vi.fn(async () => 'new1');
+    mouth = {
+      able: () => able,
+      say: (text) => {
+        spoken.push(text);
+        return new Promise((resolve) => (finished = resolve));
+      },
+      stop: () => {
+        finished?.();
+        finished = null;
+      },
+    };
+    jarvis = new Jarvis({
+      ear,
+      mouth,
+      groq: { transcribe: async () => said, think: (async () => thought) as never },
+      household: async () => home,
+      hands: { addTask, deleteTask: async () => {}, refresh: () => {} } as unknown as Hands,
+      take: () => true,
+      show: () => {},
+      view: () => {},
+      log: () => {},
+    });
+  });
+  afterEach(() => vi.useRealTimers());
+  const milk = answer({ add_items: [{ list: 'Grocery', titles: ['Milk'] }] });
+
+  it('says the question, and only then listens for the yes', async () => {
+    await hear('add milk', milk);
+    expect(spoken).toEqual(['Shall I add this?']);
+    expect(jarvis.state()).toMatchObject({ phase: 'confirm', speaking: true });
+    expect(jarvis.state().replying).toBeUndefined();
+    expect(earIs()).toBe('pause');
+    await finishSpeaking();
+    expect(jarvis.state()).toMatchObject({ phase: 'confirm', replying: true });
+    expect(jarvis.state().speaking).toBeUndefined();
+    expect(earIs()).toBe('reply');
+
+    await hear('yes');
+    expect(spoken.at(-1)).toBe('Done.');
+    expect(earIs()).toBe('pause');
+    await finishSpeaking();
+    expect(jarvis.state()).toMatchObject({ phase: 'done', canUndo: true });
+    expect(earIs()).toBe('wait');
+    await vi.advanceTimersByTimeAsync(SHOW_MS.done);
+    expect(jarvis.state().phase).toBe('idle');
+  });
+
+  it('stops talking at once on OK or Back, and never reopens the ear for what it was saying', async () => {
+    await hear('add milk', milk);
+    await jarvis.back();
+    await settle();
+    expect(jarvis.state().phase).toBe('idle');
+    expect(ear.reply).not.toHaveBeenCalled();
+    expect(addTask).not.toHaveBeenCalled();
+
+    await hear('add milk', milk);
+    await jarvis.yes();
+    await settle();
+    expect(addTask).toHaveBeenCalledOnce();
+    expect(ear.reply).not.toHaveBeenCalled();
+    expect(jarvis.state()).toMatchObject({ phase: 'done', speaking: true });
+  });
+
+  it('asks once: cards nobody answers stay without being read out again', async () => {
+    await hear('add milk', milk);
+    await finishSpeaking();
+    jarvis.nothing();
+    expect(spoken).toHaveLength(1);
+    expect(jarvis.state().phase).toBe('confirm');
+  });
+
+  it('says answers and problems, and does without a voice at night', async () => {
+    await hear('what’s on?', answer({ say: 'Nothing today.' }));
+    expect(jarvis.state()).toMatchObject({ phase: 'answer', speaking: true });
+    await finishSpeaking();
+    expect(earIs()).toBe('wait');
+    await jarvis.back();
+    await hear('undo');
+    expect(spoken).toEqual(['Nothing today.', 'There’s nothing to undo.']);
+
+    able = false;
+    await hear('add milk', milk);
+    expect(spoken).toHaveLength(2);
+    expect(jarvis.state()).toMatchObject({ phase: 'confirm', replying: true });
+    expect(earIs()).toBe('reply');
+  });
+
+  it('never gets stuck on a voice that doesn’t come back', async () => {
+    await hear('add milk', milk);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(jarvis.state().phase).toBe('idle');
+    expect(earIs()).toBe('wait');
+  });
+});
+
+describe('the mouth', () => {
+  it('reads times, dates and symbols as a person would', () => {
+    const cases: [string, string][] = [
+      ['Priya has the dentist at 10:05 AM on Tue, Jan 5.', 'Priya has the dentist at 10 oh 5 A M on Tuesday, January the 5th.'],
+      ['Diwali is on Friday, October 29, 2027.', 'Diwali is on Friday, October the 29th, 2027.'],
+      ['From 5:00 PM – 6:30 PM · every week', 'From 5 P M to 6 30 P M, every week'],
+      ['At 17:00, then 8:00.', "At 17 hundred, then 8 o'clock."],
+      ['Nothing on January 1–3.', 'Nothing on January the 1st to the 3rd.'],
+      ['It’s -3°F – windy, 20% rain.', "It's minus 3 degrees, windy, 20 percent rain."],
+      ['Check GROQ_API_KEY in the settings.', 'Check groq A P I key in the settings.'],
+      ['🎉 “Milk & eggs” added!', 'Milk and eggs added!'],
+      ['It may be 5 or 6. You may 3 times.', 'It may be 5 or 6. You may 3 times.'],
+      ['1,200 steps, 3.5 km', '1200 steps, 3.5 km'],
+      ['दूध 🥛', ''],
+      ['', ''],
+    ];
+    for (const [text, spoken] of cases) expect(speakable(text)).toBe(spoken);
+  });
+
+  it('starts on a long answer before all of it is ready, and keeps its melody', () => {
+    expect(pieces('Shall I add this?')).toEqual([[{ words: 'Shall I add this', end: '?' }]]);
+    expect(pieces('Done. Really?').map((p) => p[0]!.end)).toEqual(['.', '?']);
+    expect(pieces('It is 3.5 km')).toEqual([[{ words: 'It is 3.5 km', end: '.' }]]);
+    const long = pieces('You have three things this weekend: swimming at 9 30, brunch with friends, and a birthday party in the park.');
+    expect(long.length).toBeGreaterThan(1);
+    expect(long.flat().map((c) => c.end)).toEqual([':', ',', ',', '.']);
+    // The first words soon, then longer pieces.
+    expect(pieces('Diwali is on Friday, October the 29th, 2027.').map((p) => p.map((c) => c.words).join('|'))).toEqual([
+      'Diwali is on Friday',
+      'October the 29th|2027',
+    ]);
+    expect(pieces('')).toEqual([]);
+  });
+
+  it('turns words into the numbers the voice was trained on', async () => {
+    // From Piper itself: "Shall I add these?" and "Done."
+    expect(toIds('dˈʌn.')).toEqual([1, 0, 17, 0, 120, 0, 102, 0, 26, 0, 10, 0, 2]);
+    expect(toIds('aɪ☃b')).toEqual([1, 0, 161, 0, 15, 0, 2]);
+    expect(glide('aɪ ˈæd kwˈaɪət ðɪ ɐ dˈeɪ ɪz θˈɜːtɪ ænd')).toBe('aɪʲ ˈæd kwˈaɪət ðɪʲ ɐ dˈeɪ ɪz θˈɜːtɪ ænd');
+    const phonemize = await loadPhonemizer();
+    expect(await pieceToIds(pieces('Done.')[0]!, phonemize)).toEqual(toIds('dˈʌn.'));
+    expect(await pieceToIds(pieces('Shall I add these?')[0]!, phonemize)).toEqual(toIds('ʃˌæl aɪʲ ˈæd ðˈiːz?'));
+  });
+
+  it('finishes the sound: even loudness, no clipping, twice the rate, silence stays silent', () => {
+    const tone = (amp: number) => Float32Array.from({ length: VOICE_RATE }, (_, i) => amp * Math.sin((2 * Math.PI * 440 * i) / VOICE_RATE));
+    const loudness = (b: Buffer) => {
+      let sum = 0;
+      for (let i = 0; i < b.length; i += 2) sum += b.readInt16LE(i) ** 2;
+      return Math.sqrt(sum / (b.length / 2)) / 32768;
+    };
+    const quiet = finish(tone(0.05));
+    expect(quiet).toHaveLength(OUT_BYTES);
+    expect(loudness(quiet)).toBeCloseTo(loudness(finish(tone(0.9))), 2);
+    expect(loudness(quiet)).toBeGreaterThan(0.09);
+    // A click ten times louder than the speech around it bends instead of wrapping round.
+    const click = tone(0.05);
+    click[5000] = 1;
+    const out = finish(click);
+    let top = 0;
+    for (let i = 0; i < out.length; i += 2) top = Math.max(top, Math.abs(out.readInt16LE(i)));
+    expect(top).toBeLessThanOrEqual(32767);
+    expect(finish(new Float32Array(100)).every((b) => b === 0)).toBe(true);
+    expect(finish(new Float32Array(0))).toHaveLength(0);
+    expect(levels(Buffer.concat([silence(320), quiet]), 160).slice(0, 4)).toEqual([0, 0, expect.any(Number), expect.any(Number)]);
+    expect(levels(quiet, 160)[1]).toBeGreaterThan(0.3);
+  });
+
+  describe('its process', () => {
+    let dir: string;
+    let mouth: MouthProcess;
+    let log: string[];
+    let quiet: boolean;
+    const start = async (body: string) => {
+      const file = path.join(dir, 'fake.mjs');
+      await writeFile(file, body);
+      mouth = new MouthProcess({
+        modelsDir: dir,
+        device: null,
+        often: [],
+        quiet: () => quiet,
+        onLevel: () => {},
+        log: (m) => log.push(m),
+        file,
+      });
+      mouth.start();
+    };
+    beforeEach(async () => {
+      dir = await mkdtemp(path.join(tmpdir(), 'og-mouth-'));
+      log = [];
+      quiet = false;
+    });
+    afterEach(async () => {
+      mouth.close();
+      await rm(dir, { recursive: true, force: true });
+    });
+    const until = (check: () => boolean) => vi.waitFor(() => expect(check()).toBe(true), { timeout: 5_000 });
+
+    it('says one thing at a time, and resolves when it is said, stopped, or not possible', async () => {
+      await start(`process.send({type:'ready'});
+        process.on('message', (m) => { if (m.type==='say' && m.text!=='long') process.send({type:'done', id:m.id, ...(m.text==='bad'?{problem:'no TV'}:{})}) })`);
+      await mouth.say('too early'); // not ready: silent, and never waits
+      await until(() => mouth.able());
+      expect(mouth.status()).toBe('ok');
+      await mouth.say('hello');
+      const long = mouth.say('long');
+      mouth.stop();
+      await long;
+      const replaced = mouth.say('long');
+      await mouth.say('bad');
+      await replaced;
+      expect(mouth.status()).toBe('Couldn’t speak: no TV');
+      await mouth.say('hello');
+      expect(mouth.status()).toBe('ok');
+      quiet = true;
+      expect([mouth.able(), mouth.status()]).toEqual([false, 'quiet']);
+      await mouth.say('long');
+    });
+
+    it('goes on in writing when it dies, and says why', async () => {
+      await start(
+        `process.send({type:'ready'}); process.on('message', () => { process.send({type:'broken', why:'out of memory'}); setTimeout(() => process.exit(1), 50) })`,
+      );
+      await until(() => mouth.able());
+      await mouth.say('hello');
+      await until(() => !mouth.able());
+      expect(mouth.status()).toBe('Can’t speak: out of memory');
+      expect(log.at(-1)).toContain('Trying again in 10 s');
+    });
   });
 });
 
@@ -841,6 +1201,20 @@ describe('files and settings', () => {
     await expect(readFile(paths.name)).rejects.toThrow();
   });
 
+  it('speaks unless told not to, and is quiet at night', () => {
+    const env = { LATITUDE: '40.71', LONGITUDE: '-74.01', VOICE: 'on', GROQ_API_KEY: KEY };
+    expect(loadConfig(env).voice).toMatchObject({ speak: true, output: null, quiet: { from: 22 * 60, to: 7 * 60 } });
+    expect(loadConfig({ ...env, VOICE_SPEAK: 'off', VOICE_QUIET: 'off' }).voice).toMatchObject({ speak: false, quiet: null });
+    expect(loadConfig({ ...env, VOICE_QUIET: '13:00 - 15:30' }).voice!.quiet).toEqual({ from: 780, to: 930 });
+    for (const bad of ['late', '22:00', '25:00-07:00', '1:00-2:00-3:00'])
+      expect(() => loadConfig({ ...env, VOICE_QUIET: bad })).toThrow('VOICE_QUIET');
+    expect(() => loadConfig({ ...env, VOICE_OUTPUT: 'x; reboot' })).toThrow('VOICE_OUTPUT');
+    const night = { from: 22 * 60, to: 7 * 60 };
+    expect([1319, 1320, 0, 419, 420].map((m) => isQuiet(night, m))).toEqual([false, true, true, true, false]);
+    expect([779, 780, 929, 930].map((m) => isQuiet({ from: 780, to: 930 }, m))).toEqual([false, true, true, false]);
+    expect(isQuiet(null, 0)).toBe(false);
+  });
+
   it('counts requests per day and remembers the microphone being off', async () => {
     const file = path.join(dir, 'state.json');
     let day = '2026-12-29';
@@ -869,7 +1243,7 @@ describe('files and settings', () => {
 
   it('only listens to the display on this device', async () => {
     const voice = {
-      status: vi.fn(() => ({ phase: 'idle', muted: false, mic: 'ok', usedToday: 0, dailyLimit: 90 })),
+      status: vi.fn(() => ({ phase: 'idle', muted: false, mic: 'ok', speech: 'ok', usedToday: 0, dailyLimit: 90 })),
       yes: vi.fn(async () => {}),
       back: vi.fn(async () => {}),
       say: vi.fn(async () => {}),

@@ -35,7 +35,7 @@ export function createJarvis(send: (action: 'yes' | 'back') => void): JarvisView
   let drawnCards = '';
 
   function level(value: number): void {
-    if (state.phase !== 'listening' && !state.replying) return;
+    if (state.phase !== 'listening' && !state.replying && !state.speaking) return;
     core.style.setProperty('--level', String(Math.min(1, Math.max(0, value))));
   }
 

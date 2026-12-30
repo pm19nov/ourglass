@@ -74,7 +74,7 @@ fi
 
 # Jarvis's network runtime, packed with the release (scripts/pack-release.mjs). Missing or broken, he would be deaf.
 if [ "$(uname -sm)" = "Linux aarch64" ]; then
-  (cd "$REL/dist/node" && "$NODE" --input-type=module -e "await import('onnxruntime-node')") ||
+  (cd "$REL/dist/node" && "$NODE" --input-type=module -e "await import('onnxruntime-node'); await import('phonemizer')") ||
     fail "The new version's speech runtime doesn't load on this Pi; nothing was changed."
   # Without arguments it only says so (exit code 2): enough to know that it runs here.
   code=0

@@ -24,6 +24,7 @@ import {
   toPlan,
 } from './brain.js';
 import type { Ear } from './ear.js';
+import type { Mouth } from './mouth.js';
 import { type Groq, VoiceError, type VoiceProblem } from './groq.js';
 import { foundCard, type Search, search, upcoming, withOtherNames } from './search.js';
 import { type Hands, perform, type Performed } from './perform.js';
@@ -37,6 +38,10 @@ const PROBLEMS: Record<VoiceProblem, string> = {
 
 /** Longest each phase stays on screen without anything happening. */
 export const SHOW_MS = { confirm: 25_000, done: 9_000, problem: 7_000, recording: 25_000, working: 60_000, undo: 10 * 60_000 };
+/** Added to a phase while he speaks, in case the voice hangs. */
+const SPEAKING_MS = 45_000;
+/** What he says most, made ready beforehand. */
+export const OFTEN = ['Shall I add this?', 'Shall I add these?', 'Done.', 'Taken back.'];
 const readingTime = (text: string) => Math.min(20_000, 5_000 + text.length * 70);
 
 /** Runs the model's searches, numbering the results across them (E1, E2...) as one list. */
@@ -61,6 +66,8 @@ export interface JarvisOptions {
   take: () => boolean;
   show: (state: JarvisState) => void;
   view: (view: ViewName) => void;
+  /** His voice; without one he only writes. */
+  mouth?: Mouth | null;
   /** True while Jarvis should stay quiet (a game is on). */
   busy?: () => boolean;
   log: (msg: string) => void;
@@ -157,10 +164,9 @@ export class Jarvis {
     if (ok) this.last = { performed, at: Date.now() };
     if (turn !== this.turn) return;
     this.history = [];
-    this.opts.ear.wait();
     if (!ok) return this.problem('I couldn’t save that. Nothing was added.');
-    const say = ok < cards.length ? `I saved ${ok} of ${cards.length}. The faded ones didn’t go through.` : 'Done!';
-    this.set(
+    const say = ok < cards.length ? `I saved ${ok} of ${cards.length}. The faded ones didn’t go through.` : 'Done.';
+    this.tell(
       { phase: 'done', say, cards: cards.map((c, i) => (performed.saved[i] ? c : { ...c, failed: true })), canUndo: true },
       SHOW_MS.done,
     );
@@ -214,33 +220,34 @@ export class Jarvis {
     this.pending = null;
     if (!plan.say) return this.idle();
     this.history.push({ heard: said, reply: remember(plan) });
-    if (plan.asks) this.opts.ear.reply();
-    else this.opts.ear.wait();
     const cards = plan.found.map((f) => foundCard(f, h.now, h.timezone, h.clock));
-    this.set(
-      { phase: 'answer', heard: said, say: plan.say, ...(cards.length ? { cards } : {}), ...(plan.asks ? { replying: true } : {}) },
+    this.tell(
+      { phase: 'answer', heard: said, say: plan.say, ...(cards.length ? { cards } : {}) },
       plan.asks ? SHOW_MS.recording : readingTime(plan.say) + Math.min(cards.length, 8) * 1_500,
+      plan.asks,
     );
   }
 
   private async undo(): Promise<void> {
     const last = this.last;
     this.pending = null;
-    this.opts.ear.wait();
     if (!last || Date.now() - last.at > SHOW_MS.undo) return this.problem('There’s nothing to undo.');
     this.last = null;
     const turn = ++this.turn;
+    this.opts.ear.wait();
     this.set({ phase: 'doing', say: 'Taking it back…' }, SHOW_MS.working);
     const clean = await last.performed.undo();
     if (turn !== this.turn) return;
     if (!clean) return this.problem('I couldn’t take all of it back. Check the list or calendar.');
-    this.set({ phase: 'done', say: 'Taken back.', canUndo: false }, 4_000);
+    this.tell({ phase: 'done', say: 'Taken back.', canUndo: false }, 4_000);
   }
 
   private confirm(say: string, listen: boolean, ms: number, heard = this.current.heard): void {
-    if (listen) this.opts.ear.reply();
-    else this.opts.ear.wait();
-    this.set({ phase: 'confirm', say, cards: this.cards(), ...(heard ? { heard } : {}), ...(listen ? { replying: true } : {}) }, ms);
+    const state: JarvisState = { phase: 'confirm', say, cards: this.cards(), ...(heard ? { heard } : {}) };
+    // Asked once: when nobody answers, the cards simply stay a little longer.
+    if (listen) return this.tell(state, ms, true);
+    this.opts.ear.wait();
+    this.set(state, ms);
   }
 
   private cards() {
@@ -261,8 +268,7 @@ export class Jarvis {
   private problem(say: string): void {
     this.pending = null;
     this.turn++;
-    this.opts.ear.wait();
-    this.set({ phase: 'problem', say }, SHOW_MS.problem);
+    this.tell({ phase: 'problem', say }, SHOW_MS.problem);
   }
 
   private idle(): void {
@@ -273,9 +279,31 @@ export class Jarvis {
     this.set({ phase: 'idle' });
   }
 
+  /**
+   * Shows a state and says it out loud. The ear stays shut meanwhile, so he never hears himself; then it waits for the
+   * name again, or for a reply.
+   */
+  private tell(state: JarvisState, ms: number, reply = false): void {
+    const { ear, mouth } = this.opts;
+    const next = () => {
+      if (reply) ear.reply();
+      else ear.wait();
+      this.set(reply ? { ...state, replying: true } : state, ms);
+    };
+    if (!mouth?.able() || !state.say) return next();
+    ear.pause();
+    const speaking = { ...state, speaking: true };
+    this.set(speaking, SPEAKING_MS);
+    void mouth.say(state.say).then(() => {
+      // Anything else that happened meanwhile (OK, Back) has moved on from here.
+      if (this.current === speaking) next();
+    });
+  }
+
   /** Shows a state; after `ms` without anything new, back to waiting. */
   private set(state: JarvisState, ms?: number): void {
     clearTimeout(this.timer);
+    this.opts.mouth?.stop();
     this.current = state;
     this.opts.show(state);
     if (ms === undefined) return;

@@ -32,6 +32,10 @@ const RUNTIME_PARTS = [
   'onnxruntime-node/bin/napi-v6/linux/arm64',
   'onnxruntime-common/package.json',
   'onnxruntime-common/dist/cjs',
+  // Words to phonetic letters, for his voice (espeak-ng as WebAssembly, 1.3 MB; GPL-3.0, see docs/voice.md).
+  'phonemizer/package.json',
+  'phonemizer/LICENSE',
+  'phonemizer/dist',
 ];
 const RELEASE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
