@@ -253,11 +253,12 @@ export function describe(h: Household, parts: ReadonlySet<Need> = new Set(), spo
       ? `Lists, with item ids (list_items, loaded):\n${lists.join('\n') || '(no lists set up)'}`
       : `Lists: ${h.lists.map((l) => l.name).join(', ') || '(no lists set up)'}. What is on them (list_items): not loaded.`,
     results.length
-      ? `${results.join('\n\n')}\n\nThat is everything there is in those periods. Write dates like "Monday, March 1" (and the year if it isn't the next one to come).${final ? ' Answer the family now, in a full sentence; never say you are checking.' : ''}`
+      ? `${results.join('\n\n')}\n\nThat is everything there is in those periods. Write dates like "Monday, March 1" (and the year if it isn't the next one to come).`
       : 'Calendar: nothing looked up yet.',
     MANUAL,
     parts.has('ourglass') && h.about ? `Ourglass (loaded):\n${describeOurglass(h.about, h.now)}` : 'Ourglass: not loaded.',
     parts.has('weather') ? `Weather (loaded):\n${weather.join('\n')}` : 'Weather: not loaded.',
+    final ? 'What you asked to see is above. Answer the family now from it, in a full sentence; never say you need to check.' : '',
   ]
     .filter(Boolean)
     .join('\n\n');

@@ -77,7 +77,7 @@ export function describeOurglass(a: About, now: Date): string {
     a.tv
       ? `TV: on at ${a.tv.onAt === null ? 'no set time' : hhmm(a.tv.onAt)}, off at ${a.tv.offAt === null ? 'no set time' : hhmm(a.tv.offAt)}.`
       : '',
-    `Photos: ${a.photos}.`,
+    `Photos in the family album shown on the TV: ${a.photos}.`,
     a.behind.length ? `Not up to date right now: ${a.behind.join(', ')}.` : 'All data is up to date.',
     a.games
       ? `Games mode: on, ${a.games.length} games${a.games.length ? `: ${a.games.slice(0, 15).join(', ')}` : ''}.`

@@ -241,7 +241,7 @@ describe('from the model to a plan', () => {
       'version: 1.2.3',
       'Screen now: Photo. Screens in turn: Home 5 min. Week from 05:00 to 10:00',
       'TV: on at 06:30, off at 22:30',
-      'Photos: 212',
+      'shown on the TV: 212',
       'Not up to date right now: weather',
       '1 games: Tetris',
       '2 paired',
@@ -637,7 +637,8 @@ describe('a conversation', () => {
     think.mockResolvedValueOnce(answer({ say: 'I need to check the number of photos.' }));
     await speak('how many photos do you have?', answer({ say: 'There are 212 photos.' }));
     expect(think).toHaveBeenCalledTimes(2);
-    expect(JSON.stringify(think.mock.calls[1]![0])).toContain('Photos: 212');
+    expect(JSON.stringify(think.mock.calls[1]![0])).toContain('shown on the TV: 212');
+    expect(JSON.stringify(think.mock.calls[1]![0])).toContain('Answer the family now');
     expect(jarvis.state()).toMatchObject({ phase: 'answer', say: 'There are 212 photos.' });
     // An answer that only mentions checking is an answer.
     await speak('is it open?', answer({ say: 'I can’t look that up; check their website.' }));
