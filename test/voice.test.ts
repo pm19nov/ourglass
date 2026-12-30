@@ -770,6 +770,11 @@ describe('the mouth', () => {
     const long = pieces('You have three things this weekend: swimming at 9 30, brunch with friends, and a birthday party in the park.');
     expect(long.length).toBeGreaterThan(1);
     expect(long.flat().map((c) => c.end)).toEqual([':', ',', ',', '.']);
+    // The first words soon, then longer pieces.
+    expect(pieces('Diwali is on Friday, October the 29th, 2027.').map((p) => p.map((c) => c.words).join('|'))).toEqual([
+      'Diwali is on Friday',
+      'October the 29th|2027',
+    ]);
     expect(pieces('')).toEqual([]);
   });
 

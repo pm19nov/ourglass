@@ -67,9 +67,11 @@ export interface Clause {
   end: string;
 }
 
-/** Longer than this before the first full stop, and the first words would come late. */
-const LONG = 70;
-const SHORTEST = 24;
+/** A sentence longer than this is cut at its commas: waiting for all of it would take seconds. */
+const LONG = 30;
+/** The first words come soonest; after that there is time for longer pieces, which sound better. */
+const FIRST = 12;
+const SHORTEST = 28;
 
 /** Pieces to say one after the other: sentences, and long ones cut at a comma. */
 export function pieces(spoken: string): Clause[][] {
@@ -87,7 +89,7 @@ export function pieces(spoken: string): Clause[][] {
       const m = /^(.*?)([.,;:!?]*)$/s.exec(part)!;
       const words = m[1]!.trim();
       if (!words) continue;
-      if (sentence.length > LONG && length >= SHORTEST) cut();
+      if (sentence.length > LONG && length >= (out.length ? SHORTEST : FIRST)) cut();
       piece.push({ words, end: /[?]/.test(m[2]!) ? '?' : (m[2]![0] ?? '.') });
       length += words.length;
     }

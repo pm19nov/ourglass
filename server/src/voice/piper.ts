@@ -4,7 +4,7 @@
  */
 import type { Clause } from '../../../shared/speakable.js';
 import { ensureModels, VOICE_MODEL } from './models.js';
-import { loadPhonemizer, pieceToIds } from './phonemes.js';
+import { ACCENT, loadPhonemizer, pieceToIds } from './phonemes.js';
 
 export interface Voice {
   /** One piece of speech, as samples (-1 to 1) at VOICE_RATE. Asked one at a time. */
@@ -25,6 +25,8 @@ export async function loadPiper(modelsDir: string): Promise<Voice> {
   const ort = await import('onnxruntime-node');
   const session = await ort.InferenceSession.create(voice, { intraOpNumThreads: THREADS, interOpNumThreads: 1, logSeverityLevel: 3 });
   const phonemize = await loadPhonemizer();
+  // Half a second slower the first time it meets numbers, dates and the like: better now than in the first answer.
+  await phonemize("Good evening. You have 12 things on Tuesday, January the 5th, 2027; it's 72 degrees at 6 30 P M, isn't it?", ACCENT);
   return {
     make: async (piece) => {
       const ids = await pieceToIds(piece, phonemize);

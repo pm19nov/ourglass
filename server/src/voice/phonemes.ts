@@ -5,7 +5,7 @@
 import type { Clause } from '../../../shared/speakable.js';
 
 /** The accent the voice was trained with. */
-const ACCENT = 'en-gb-x-rp';
+export const ACCENT = 'en-gb-x-rp';
 const [PAD, START, STOP] = [0, 1, 2];
 /** Every symbol of the voice, in the order of its numbers, from 3 (`phoneme_id_map` in the voice's .onnx.json). */
 const SYMBOLS =

@@ -236,7 +236,7 @@ Say "Jarvis" to the TV. Off by default; how it works, privacy and tuning are in 
 | `VOICE` | `off` | `on` starts listening for "Jarvis". Needs `GROQ_API_KEY` and a USB microphone. |
 | `GROQ_API_KEY` | *(none)* | From [console.groq.com/keys](https://console.groq.com/keys); the free plan is enough and needs no card. **A secret.** |
 | `VOICE_MIC` | *(first USB microphone)* | An ALSA device, e.g. `plughw:CARD=USB,DEV=0` (`arecord -l` lists them). |
-| `VOICE_SPEAK` | `on` | `off`: he answers on screen only (saves about 250 MB of memory). |
+| `VOICE_SPEAK` | `on` | `off`: he answers on screen only (saves about 350 MB of memory). |
 | `VOICE_QUIET` | `22:00-07:00` | When he only writes; `off` = he always speaks. |
 | `VOICE_OUTPUT` | *(the HDMI port with the TV)* | An ALSA device, e.g. `default:CARD=vc4hdmi0` (`aplay -l` lists them). |
 | `VOICE_SENSITIVITY` | `9` | How easily it takes something for its name, 1–14. Higher if it misses you, lower if it wakes by itself. |

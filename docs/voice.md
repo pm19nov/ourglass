@@ -98,5 +98,6 @@ microphone ─► ear process ───────────► server ──
 - **Audio stays off** in the lean session: ALSA is used directly, both ways, without PipeWire.
 
 **Cost:** measured on a Pi 4: about 210 MB of memory, 3% of a core in a quiet room, and three cores for 0.6 seconds
-(1.6 at worst) when someone starts to speak, at a lower priority than the TV's picture. The network runtime
+(1.6 at worst) when someone starts to speak, at a lower priority than the TV's picture. His voice
+adds about 350 MB, and takes about half as long to make as to say. The network runtime
 (`onnxruntime-node`, 25 MB) and the name spotter (2 MB) come with the release.
